@@ -1,3 +1,5 @@
+import { TELEGRAM_LABEL } from '@/common/channel-label'
+
 import type { Report } from './reports'
 
 const MONTHS = [
@@ -61,7 +63,7 @@ export function buildReportCsv(report: Report): string {
   const rows: (string | number)[][] = [
     ['Период', `${report.period.from} – ${report.period.to}`],
     ['Менеджер', report.filters.manager_name ?? 'Все'],
-    ['Канал', report.filters.channel === 'telegram' ? 'Telegram' : 'Все каналы'],
+    ['Канал', report.filters.channel === 'telegram' ? TELEGRAM_LABEL : 'Все каналы'],
     ['Часовой пояс', report.period.timezone],
     [],
     ['Менеджер', 'Обращений', 'Среднее время ответа', 'Закрыто', 'Доля закрытых'],

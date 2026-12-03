@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { failureMessage } from '@/common/api-client'
+import { TELEGRAM_LABEL } from '@/common/channel-label'
 import { managersQueryOptions } from '@/modules/managers'
 import { useSession } from '@/modules/session'
 
@@ -119,7 +120,7 @@ export function ReportsPanel() {
             label="Канал"
             data={[
               { value: 'all', label: 'Все каналы' },
-              { value: 'telegram', label: 'Telegram' },
+              { value: 'telegram', label: TELEGRAM_LABEL },
             ]}
             value={filters.channel}
             onChange={(value) => update({ channel: (value ?? 'all') as ChannelFilter })}
