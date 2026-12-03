@@ -18,6 +18,8 @@ const backendProxy = {
 }
 
 export default defineConfig({
+  // Демо на GitHub Pages живёт в подпапке: VITE_BASE=/logos/.
+  base: process.env.VITE_BASE ?? '/',
   plugins: [react()],
   resolve: {
     alias: {

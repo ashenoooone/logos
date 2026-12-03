@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "VITE_MOCK=1 VITE_BASE=/logos/ vite build && cp dist/index.html dist/404.html",
     "preview": "vite preview",
     "lint": "eslint .",
     "type-check": "tsc --noEmit",

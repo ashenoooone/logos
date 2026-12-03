@@ -260,6 +260,10 @@ export async function returnTransfer(id: number): Promise<TransferResult> {
 }
 
 export function attachmentUrl(messageId: number): string {
+  // Демо-сборка без бэкенда (VITE_MOCK=1): файл лежит в localStorage как data URL.
+  if (import.meta.env.VITE_MOCK === '1') {
+    return localStorage.getItem(`logos-mock-file-${messageId}`) ?? ''
+  }
   return `/messages/${messageId}/attachment`
 }
 

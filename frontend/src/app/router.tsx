@@ -110,7 +110,7 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history })
+  return createRouter({ routeTree, history, basepath: import.meta.env.BASE_URL })
 }
 
 export const router = createAppRouter()

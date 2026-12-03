@@ -40,6 +40,7 @@ Project docs stored locally:
 - Commands: `uv sync --locked`, `uv run alembic upgrade head`, `uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1`, `uv run pytest -q`, `uv run ruff check .`, `uv run mypy src tests`. Run from repo root.
 - Frontend commands, from `frontend/`: `pnpm install --frozen-lockfile`, `pnpm dev`, `pnpm build`, `pnpm preview`, `pnpm lint`, `pnpm type-check`, `pnpm test`. Build output `frontend/dist/`. Vite reads frontend env files automatically; `VITE_*` is public, never store secrets there.
 - Frontend lint/types/build and 37 tests passed (2026-11-04, auth stage). Proxy split SPA/API checked by real HTTP via Vite dev. Browser tool denied by user policy (`eval`); manual browser acceptance of product screens not yet confirmed. Do not claim visual or browser interaction checks passed.
+- Static demo without backend: `pnpm build:demo` (from `frontend/`) → `VITE_MOCK=1`, API intercepted by `src/app/mock-backend.ts` with data in localStorage, base `/logos/`, `404.html` SPA fallback. Published manually to branch `gh-pages` → https://ashenoooone.github.io/logos/. Mock only approximates backend rules; not a source of truth.
 - Never invent commands or report unexecuted checks.
 
 ## Requirements Sources
