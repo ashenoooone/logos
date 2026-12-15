@@ -38,6 +38,9 @@ ADMINISTRATORS_TABLE = "administrators"
 ADMINISTRATORS_COLUMNS = frozenset({"id", "login", "password_hash"})
 
 MANAGERS_TABLE = "managers"
+# Историческая колонка managers.password_hash теперь служит только признаком активации:
+# NULL — ожидает приглашение, непустое значение — активен. Пароль менеджеру не задаётся.
+MANAGER_ACTIVATED = "activated"
 SESSIONS_TABLE = "sessions"
 ONE_TIME_LINKS_TABLE = "one_time_links"
 LOGIN_ATTEMPTS_TABLE = "login_attempts"

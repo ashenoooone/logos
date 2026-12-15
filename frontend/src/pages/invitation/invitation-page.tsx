@@ -1,5 +1,5 @@
-import { PasswordSetupFlow } from '@/modules/password'
+import { InvitationActivationFlow } from '@/modules/invitation'
 
 export function InvitationPage() {
-  return <PasswordSetupFlow flow="invitation" />
+  return <InvitationActivationFlow />
 }

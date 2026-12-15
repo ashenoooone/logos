@@ -116,19 +116,12 @@ describe('приглашение', () => {
     expect(calls.every((call) => !call.key.includes('secret-token'))).toBe(true)
 
     const user = userEvent.setup()
-    await user.type(screen.getByLabelText(/^Пароль/), 'abc')
-    await user.click(screen.getByRole('button', { name: 'Сохранить пароль' }))
-    expect(calls.some((call) => call.key === 'POST /invitations/accept')).toBe(false)
-
-    await user.type(screen.getByLabelText(/^Пароль/), 'defgh1')
-    await user.type(screen.getByLabelText(/Повторите пароль/), 'abcdefgh1')
-    await user.click(screen.getByRole('button', { name: 'Сохранить пароль' }))
+    expect(screen.queryByLabelText(/Пароль/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Активировать доступ' }))
 
     expect(await screen.findByText('anna@example.com')).toBeInTheDocument()
     expect(calls.find((call) => call.key === 'POST /invitations/accept')?.body).toEqual({
       token: 'secret-token',
-      password: 'abcdefgh1',
-      password_confirmation: 'abcdefgh1',
     })
   })
 

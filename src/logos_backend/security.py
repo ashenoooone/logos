@@ -1,4 +1,4 @@
-"""Нормализация email, политика пароля и криптографические примитивы."""
+"""Нормализация email и криптографические примитивы."""
 
 from __future__ import annotations
 
@@ -10,16 +10,11 @@ from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError
 from email_validator import EmailNotValidError, validate_email
 
-MIN_PASSWORD_LENGTH = 8
 TOKEN_BYTES = 32
 
 _DUMMY_PASSWORD = "logos-dummy-password-for-timing-only"
 _PASSWORD_HASHER = PasswordHasher(type=Type.ID)
 DUMMY_PASSWORD_HASH = _PASSWORD_HASHER.hash(_DUMMY_PASSWORD)
-
-
-class PasswordPolicyError(ValueError):
-    """Пароль не удовлетворяет согласованной политике или повтор не совпадает."""
 
 
 class InvalidEmailError(ValueError):
@@ -43,23 +38,6 @@ def validate_email_address(email: str) -> None:
         validate_email(candidate, check_deliverability=False)
     except EmailNotValidError as exc:
         raise InvalidEmailError("email is not valid") from exc
-
-
-def validate_password(password: str) -> None:
-    """Проверяет новый пароль по ADR-0006; существующие пароли так не оцениваются."""
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise PasswordPolicyError("password must contain at least 8 characters")
-    if not any(character.isalpha() for character in password):
-        raise PasswordPolicyError("password must contain a letter")
-    if not any(character.isdecimal() for character in password):
-        raise PasswordPolicyError("password must contain a decimal digit")
-
-
-def validate_password_confirmation(password: str, confirmation: str) -> None:
-    """Требует точного совпадения повтора и проверяет политику без strip/нормализации."""
-    if password != confirmation:
-        raise PasswordPolicyError("passwords do not match")
-    validate_password(password)
 
 
 def hash_password(password: str) -> str:

@@ -2,7 +2,7 @@
 
 Менеджеры, теги, диалоги с перепиской и демо-бот Telegram. Только на пустой
 базе (нет ни менеджеров, ни диалогов), чтобы не смешать демо с настоящими
-данными. Не для production: известные пароли.
+данными. Не для production.
 """
 
 from __future__ import annotations
@@ -16,9 +16,7 @@ from sqlalchemy.engine import Connection
 
 from logos_backend import channels, inbox
 from logos_backend.db import (
-    channels as channels_table,
-)
-from logos_backend.db import (
+    MANAGER_ACTIVATED,
     conversation_tags,
     conversations,
     managers,
@@ -26,13 +24,15 @@ from logos_backend.db import (
     saved_filters,
     tags,
 )
-from logos_backend.security import hash_password, normalize_email
+from logos_backend.db import (
+    channels as channels_table,
+)
+from logos_backend.security import normalize_email
 
 logger = logging.getLogger(__name__)
 
 # Токен демо-бота только из окружения: репозиторий публичный.
 DEMO_BOT_TOKEN = os.environ.get("LOGOS_DEMO_BOT_TOKEN", "")
-MANAGER_PASSWORD = "demo1234"
 
 # Вне диапазона реальных id Telegram, чтобы не слиться с живым чатом.
 DEMO_CHAT_ID_BASE = 9_000_000_000_000
@@ -179,7 +179,6 @@ def seed(connection: Connection, now: int) -> None:
     if _not_empty(connection):
         logger.warning("Demo data skipped: database already has managers or conversations")
         return
-    password_hash = hash_password(MANAGER_PASSWORD)
     manager_ids = [
         connection.execute(
             insert(managers)
@@ -187,7 +186,7 @@ def seed(connection: Connection, now: int) -> None:
                 name=name,
                 email=email,
                 email_normalized=normalize_email(email),
-                password_hash=password_hash,
+                password_hash=MANAGER_ACTIVATED,
                 created_at=now - 60 * 60 * 24 * 30,
             )
             .returning(managers.c.id)

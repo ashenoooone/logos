@@ -1,8 +1,7 @@
-"""Профиль менеджера: имя, смена email с подтверждением и смена пароля.
+"""Профиль менеджера: имя и смена email с подтверждением.
 
 Новый email начинает работать только после перехода по одноразовой ссылке,
-которая действует 24 часа (ADR-0007). До подтверждения вход — по старому
-Неверный текущий пароль всё ещё требует подтверждения владельца профиля.
+которая действует 24 часа (ADR-0007). До подтверждения вход — по старому.
 """
 
 from __future__ import annotations
@@ -19,9 +18,8 @@ from logos_backend.db import (
     immediate_transaction,
     manager_otp_codes,
     managers,
-    sessions,
 )
-from logos_backend.security import hash_password, new_token, normalize_email, token_digest
+from logos_backend.security import new_token, normalize_email, token_digest
 
 EMAIL_CHANGE_TTL_SECONDS = 24 * 60 * 60
 
@@ -40,13 +38,6 @@ class EmailUnchangedError(Exception):
 
 class EmailChangeInvalidError(Exception):
     """Ссылка подтверждения не найдена, использована, заменена или просрочена."""
-
-
-class CurrentPasswordRequiredError(Exception):
-    """Текущий пароль не указан."""
-
-class CurrentPasswordInvalidError(Exception):
-    """Текущий пароль профиля неверен или изменился конкурентно."""
 
 
 @dataclass(frozen=True)
@@ -170,52 +161,3 @@ def confirm_email_change(token: str, now: int | None = None) -> ConfirmedEmail:
     finally:
         engine.dispose()
     return ConfirmedEmail(manager_id=int(row["manager_id"]), email=str(row["new_email"]))
-
-
-def change_password(
-    manager_id: int,
-    session_token: str,
-    current_password: str,
-    new_password: str,
-    confirmation: str,
-    sign_out_other_devices: bool,
-) -> None:
-    """Меняет пароль по верному текущему; текущая сессия всегда сохраняется."""
-    if not current_password:
-        raise CurrentPasswordRequiredError("current password is required")
-    security.validate_password_confirmation(new_password, confirmation)
-
-    engine = _create_engine()
-    try:
-        with engine.connect() as connection:
-            row = (
-                connection.execute(
-                    select(managers.c.password_hash).where(managers.c.id == manager_id)
-                )
-                .mappings()
-                .one()
-            )
-        verified_hash = str(row["password_hash"])
-        if not security.verify_password(verified_hash, current_password):
-            raise CurrentPasswordInvalidError("current password is incorrect")
-
-        password_hash = hash_password(new_password)
-        with immediate_transaction(engine) as connection:
-            updated = connection.execute(
-                update(managers)
-                .where(managers.c.id == manager_id, managers.c.password_hash == verified_hash)
-                .values(password_hash=password_hash)
-                .returning(managers.c.id)
-            ).first()
-            if updated is not None and sign_out_other_devices:
-                connection.execute(
-                    delete(sessions).where(
-                        sessions.c.manager_id == manager_id,
-                        sessions.c.token_hash != token_digest(session_token),
-                    )
-                )
-    finally:
-        engine.dispose()
-
-    if updated is None:
-        raise CurrentPasswordInvalidError("current password changed concurrently")

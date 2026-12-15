@@ -1,4 +1,4 @@
-"""HTTP-слой профиля менеджера: имя, email, пароль.
+"""HTTP-слой профиля менеджера: имя и email.
 
 Изменения профиля доступны только сессии менеджера. Подтверждение email —
 публичное: ссылку из письма можно открыть в браузере без сессии, токен
@@ -9,16 +9,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from logos_backend import account, auth, mail
-from logos_backend.security import InvalidEmailError, PasswordPolicyError
+from logos_backend.security import InvalidEmailError
 from logos_backend.web_auth import (
     MAX_EMAIL_LENGTH,
-    MAX_PASSWORD_LENGTH,
-    SESSION_COOKIE_NAME,
     _subject_payload,
     require_csrf,
     require_subject,
@@ -38,13 +36,6 @@ class EmailBody(BaseModel):
 
 class TokenBody(BaseModel):
     token: str
-
-
-class PasswordBody(BaseModel):
-    current_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
-    new_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
-    new_password_confirmation: str = Field(max_length=MAX_PASSWORD_LENGTH)
-    sign_out_other_devices: bool = True
 
 
 def require_manager(
@@ -104,29 +95,3 @@ def confirm_email_change(payload: TokenBody) -> JSONResponse:
     except account.EmailTakenError:
         return _json({"detail": "Email is already taken"}, status_code=409)
     return _json({"manager_id": confirmed.manager_id, "email": confirmed.email})
-
-
-@router.post("/password")
-def change_password(payload: PasswordBody, subject: Manager, request: Request) -> JSONResponse:
-    """Меняет пароль; с ``sign_out_other_devices`` отзывает все сессии, кроме текущей."""
-    try:
-        account.change_password(
-            subject.id,
-            request.cookies.get(SESSION_COOKIE_NAME, ""),
-            payload.current_password,
-            payload.new_password,
-            payload.new_password_confirmation,
-            payload.sign_out_other_devices,
-        )
-    except account.CurrentPasswordRequiredError:
-        return _field_error("current_password", "Current password is required")
-    except PasswordPolicyError as exc:
-        field = (
-            "new_password_confirmation"
-            if str(exc) == "passwords do not match"
-            else "new_password"
-        )
-        return _field_error(field, str(exc))
-    except account.CurrentPasswordInvalidError:
-        return _field_error("current_password", "Current password is incorrect")
-    return _json({}, status_code=200)

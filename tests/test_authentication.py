@@ -169,7 +169,7 @@ def insert_manager(
                         name=name,
                         email=trimmed_email,
                         email_normalized=normalized,
-                        password_hash=password_hash,
+                        password_hash="activated" if password_hash is not None else None,
                         created_at=created_at,
                     )
                     .returning(
@@ -722,7 +722,7 @@ def test_concurrent_failed_attempts_are_counted_atomically(
     assert state.locked_until == fake_clock.now + auth.LOCK_SECONDS
 
 
-def test_email_normalization_and_password_policy() -> None:
+def test_email_normalization_and_password_hashing() -> None:
     assert security.normalize_email(" User@Example.COM ") == "user@example.com"
     assert security.normalize_email("user+tag@example.com") != security.normalize_email(
         "usertag@example.com"
@@ -730,16 +730,6 @@ def test_email_normalization_and_password_policy() -> None:
     assert security.normalize_email("u.ser@example.com") != security.normalize_email(
         "user@example.com"
     )
-
-    security.validate_password_confirmation("пароль1x", "пароль1x")
-    with pytest.raises(security.PasswordPolicyError):
-        security.validate_password("abcdefgh")
-    with pytest.raises(security.PasswordPolicyError):
-        security.validate_password("12345678")
-    with pytest.raises(security.PasswordPolicyError):
-        security.validate_password("abc1")
-    with pytest.raises(security.PasswordPolicyError):
-        security.validate_password_confirmation("correct1", "correct2")
 
     password_hash = security.hash_password("correct1")
     assert password_hash.startswith("$argon2id$")

@@ -1,9 +1,10 @@
-"""Приглашения менеджеров: создание, повторная отправка и установка пароля.
+"""Приглашения менеджеров: создание, повторная отправка и активация доступа.
 
 Ссылка приглашения одноразовая и действует 72 часа. В БД хранится только
 дайджест токена. Отправка письма выполняется вне транзакции: SMTP и SQLite не
 образуют атомарной операции, поэтому сбой SMTP оставляет ожидающего менеджера
-и позволяет администратору явно повторить отправку.
+и позволяет администратору явно повторить отправку. Пароль не задаётся:
+активация лишь открывает менеджеру вход по одноразовому коду на email.
 """
 
 from __future__ import annotations
@@ -16,11 +17,12 @@ from sqlalchemy.exc import IntegrityError
 
 from logos_backend import auth, clock, security
 from logos_backend.db import (
+    MANAGER_ACTIVATED,
     _create_engine,
     managers,
     one_time_links,
 )
-from logos_backend.security import hash_password, new_token, normalize_email, token_digest
+from logos_backend.security import new_token, normalize_email, token_digest
 
 INVITATION_TTL_SECONDS = 72 * 60 * 60
 INVITATION_PURPOSE = "invitation"
@@ -72,7 +74,7 @@ class ManagerNotFoundError(Exception):
 
 
 class ManagerNotPendingError(Exception):
-    """Приглашение можно менять только до задания пароля."""
+    """Приглашение можно менять только до активации доступа."""
 
 
 class InvitationInvalidError(Exception):
@@ -337,16 +339,12 @@ def preview_invitation(token: str, now: int | None = None) -> InvitationPreview:
 
 def accept_invitation(
     token: str,
-    password: str,
-    confirmation: str,
     now: int | None = None,
 ) -> AcceptedInvitation:
     """Атомарно гасит ссылку, активирует менеджера и создаёт браузерную сессию."""
-    security.validate_password_confirmation(password, confirmation)
     timestamp = _now(now)
 
     preview_invitation(token, timestamp)
-    password_hash = hash_password(password)
 
     accepted: AcceptedInvitation | None = None
     engine = _create_engine()
@@ -382,7 +380,7 @@ def accept_invitation(
                             managers.c.password_hash.is_(None),
                         )
                     )
-                    .values(password_hash=password_hash)
+                    .values(password_hash=MANAGER_ACTIVATED)
                     .returning(managers.c.name, managers.c.email)
                 )
                 .mappings()

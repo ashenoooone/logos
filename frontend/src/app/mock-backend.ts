@@ -3,7 +3,7 @@
 // не попадает (динамический import в main.tsx).
 // ponytail: одна схема в одном JSON-ключе, без миграций — при смене формы жмите «Сбросить демо».
 
-const KEY = 'logos-mock-db-v1'
+const KEY = 'logos-mock-db-v2'
 const FILE_KEY = 'logos-mock-file-'
 const BASE = import.meta.env.BASE_URL
 const MINUTE = 60_000
@@ -15,7 +15,7 @@ interface ManagerRow {
   id: Id
   name: string
   email: string
-  password: string | null
+  activated: boolean
   on_shift: boolean
   created_at: string
 }
@@ -216,7 +216,7 @@ function seed(): Db {
       id: index + 1,
       name,
       email,
-      password: 'demo1234',
+      activated: true,
       on_shift: true,
       created_at: ago(60 * 24 * 30),
     })),
@@ -349,7 +349,7 @@ const managerName = (db: Db, id: Id | null) => db.managers.find((row) => row.id 
 const meId = (db: Db) => (db.me?.type === 'manager' ? db.me.id : 0)
 const isEmail = (value: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)
 const token = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-const activeManagers = (db: Db) => db.managers.filter((row) => row.password)
+const activeManagers = (db: Db) => db.managers.filter((row) => row.activated)
 
 function subjectOf(row: ManagerRow): Me {
   return { type: 'manager', id: row.id, name: row.name, email: row.email }
@@ -361,17 +361,9 @@ function managerView(row: ManagerRow) {
     name: row.name,
     email: row.email,
     role: 'manager',
-    status: row.password ? 'active' : 'pending',
+    status: row.activated ? 'active' : 'pending',
     created_at: row.created_at,
   }
-}
-
-function passwordError(password: string, confirmation: string, field: string): Reply | null {
-  if (password.length < 8) return fieldError(field, 'password must contain at least 8 characters')
-  if (!/\p{L}/u.test(password)) return fieldError(field, 'password must contain a letter')
-  if (!/\d/.test(password)) return fieldError(field, 'password must contain a decimal digit')
-  if (password !== confirmation) return fieldError(field, 'passwords do not match')
-  return null
 }
 
 // Сессия и вход
@@ -429,7 +421,7 @@ route('POST', '/admin/managers', 'admin', ({ db, body }) => {
   if (db.managers.some((row) => row.email.toLowerCase() === email)) {
     return fieldError('email', 'A manager with this email already exists')
   }
-  const manager: ManagerRow = { id: ++db.seq, name, email, password: null, on_shift: true, created_at: ago(0) }
+  const manager: ManagerRow = { id: ++db.seq, name, email, activated: false, on_shift: true, created_at: ago(0) }
   db.managers.push(manager)
   invite(db, manager)
   return [201, { manager: managerView(manager) }]
@@ -437,7 +429,7 @@ route('POST', '/admin/managers', 'admin', ({ db, body }) => {
 route('POST', '/admin/managers/:id/invitation', 'admin', ({ db, body, params }) => {
   const manager = db.managers.find((row) => row.id === Number(params[0]))
   if (!manager) return [404, { detail: 'Not Found' }]
-  if (manager.password) return [409, { detail: 'Invitation already accepted' }]
+  if (manager.activated) return [409, { detail: 'Invitation already accepted' }]
   const email = str(body.email).toLowerCase()
   if (email) {
     if (!isEmail(email)) return fieldError('email', 'Invalid email address')
@@ -458,10 +450,7 @@ route('POST', '/invitations/accept', 'any', ({ db, body }) => {
   const key = str(body.token)
   const manager = db.managers.find((row) => row.id === db.invitations[key])
   if (!manager) return [410, { detail: 'Invitation is no longer valid' }]
-  const password = String(body.password ?? '')
-  const error = passwordError(password, String(body.password_confirmation ?? ''), 'password')
-  if (error) return error
-  manager.password = password
+  manager.activated = true
   delete db.invitations[key]
   db.me = subjectOf(manager)
   return [200, { subject: db.me }]
@@ -500,20 +489,6 @@ route('POST', '/account/email/confirm', 'any', ({ db, body }) => {
   if (db.me?.type === 'manager' && db.me.id === manager.id) db.me = subjectOf(manager)
   return [200, { manager_id: manager.id, email: manager.email }]
 })
-route('POST', '/account/password', 'manager', ({ db, body }) => {
-  const manager = db.managers.find((row) => row.id === meId(db))!
-  const current = String(body.current_password ?? '')
-  if (!current) return fieldError('current_password', 'Current password is required')
-  if (current !== manager.password) return fieldError('current_password', 'Invalid current password')
-  const next = String(body.new_password ?? '')
-  const confirmation = String(body.new_password_confirmation ?? '')
-  const error = passwordError(next, next, 'new_password')
-  if (error) return error
-  if (next !== confirmation) return fieldError('new_password_confirmation', 'passwords do not match')
-  manager.password = next
-  return [200, {}]
-})
-
 // Каналы
 route('GET', '/admin/channels', 'admin', ({ db }) => [200, { channels: db.channels }])
 for (const provider of ['telegram', 'vk'] as const) {

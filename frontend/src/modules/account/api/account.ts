@@ -16,12 +16,6 @@ const MESSAGES: Record<string, string> = {
   'Invalid email address': 'Некорректный email.',
   'Email is unchanged': 'Это ваш текущий email.',
   'Email is already taken': 'Email занят.',
-  'Current password is required': 'Укажите текущий пароль.',
-  'Invalid current password': 'Неверный текущий пароль.',
-  'passwords do not match': 'Пароли не совпадают.',
-  'password must contain at least 8 characters': 'Пароль должен содержать минимум 8 символов.',
-  'password must contain a letter': 'Пароль должен содержать хотя бы одну букву.',
-  'password must contain a decimal digit': 'Пароль должен содержать хотя бы одну цифру.',
 }
 
 async function save<D, T>(
@@ -36,18 +30,8 @@ async function save<D, T>(
     return { kind: 'success', value: pick(data) }
   }
   if (response.status === 422 && data?.field) {
-    let message = MESSAGES[data.detail ?? ''] ?? 'Проверьте значение.'
-    if (data.field === 'current_password' && data.attempts_remaining !== undefined) {
-      message += ` Осталось попыток: ${data.attempts_remaining}.`
-    }
+    const message = MESSAGES[data.detail ?? ''] ?? 'Проверьте значение.'
     return { kind: 'invalid', errors: { [data.field]: message } }
-  }
-  if (response.status === 423) {
-    const minutes = Math.ceil((data?.retry_after_seconds ?? 0) / 60)
-    return {
-      kind: 'invalid',
-      errors: { current_password: `Слишком много попыток. Повторите через ${minutes} мин.` },
-    }
   }
   if (response.status === 502) {
     // Только /account/email: письмо подтверждения не принято SMTP.
@@ -65,15 +49,6 @@ export function changeName(name: string) {
 
 export function requestEmailChange(email: string) {
   return save('/account/email', { email }, 202, (d: { pending_email: string }) => d.pending_email)
-}
-
-export async function changePassword(body: {
-  current_password: string
-  new_password: string
-  new_password_confirmation: string
-  sign_out_other_devices: boolean
-}) {
-  return save('/account/password', body, 200, () => undefined)
 }
 
 export type ConfirmResult =

@@ -1,4 +1,4 @@
-"""Поведенческие тесты B2: приглашения, SMTP-ошибки и установка пароля."""
+"""Поведенческие тесты B2: приглашения, SMTP-ошибки и активация без пароля."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, insert, select
 from logos_backend import clock, mail, security
 from logos_backend.app import app
 from logos_backend.db import (
+    MANAGER_ACTIVATED,
     create_first_admin,
     database_url,
     managers,
@@ -140,7 +141,7 @@ def add_active_manager(email: str = "active@example.com", password: str = "corre
                     name="Active Manager",
                     email=email.strip(),
                     email_normalized=security.normalize_email(email),
-                    password_hash=security.hash_password(password),
+                    password_hash=MANAGER_ACTIVATED,
                     created_at=clock.now_seconds(),
                 )
             )
@@ -172,18 +173,12 @@ def reissue(client: TestClient, manager_id: int, email: str | None = None) -> An
 def accept(
     client: TestClient,
     token: str,
-    password: str = "correct1",
-    confirmation: str | None = None,
     *,
     headers: dict[str, str] | None = None,
 ) -> Any:
     return client.post(
         "/invitations/accept",
-        json={
-            "token": token,
-            "password": password,
-            "password_confirmation": password if confirmation is None else confirmation,
-        },
+        json={"token": token},
         headers=csrf_headers(client) if headers is None else headers,
     )
 
@@ -518,7 +513,7 @@ def test_concurrent_acceptance_activates_at_most_once(
     assert manager_session_count(manager_id) == 1
 
 
-def test_password_errors_do_not_consume_invitation(
+def test_activation_without_password_enables_otp_login(
     client: TestClient, database: Path, mailbox: Mailbox
 ) -> None:
     add_administrator()
@@ -528,20 +523,7 @@ def test_password_errors_do_not_consume_invitation(
     token = mailbox.last_token
 
     invitation_client = TestClient(app, base_url=BASE_URL)
-    mismatched = accept(invitation_client, token, "correct1", "different1")
-    assert mismatched.status_code == 422
-    assert mismatched.json()["field"] == "password"
-    weak = accept(invitation_client, token, "abcdefgh")
-    assert weak.status_code == 422
-    short = accept(invitation_client, token, "abc1")
-    assert short.status_code == 422
-
-    assert invitation_client.cookies.get(SESSION_COOKIE_NAME) is None
-    assert manager_row(manager_id)["password_hash"] is None
-    assert manager_session_count(manager_id) == 0
-    assert preview(client, token).status_code == 200
-
-    accepted = accept(invitation_client, token, "пароль123")
+    accepted = accept(invitation_client, token)
     assert accepted.status_code == 200
     assert accepted.json()["subject"] == {
         "type": "manager",
@@ -551,7 +533,7 @@ def test_password_errors_do_not_consume_invitation(
     }
     assert accepted.cookies.get(SESSION_COOKIE_NAME) is not None
     assert invitation_client.get("/auth/me").status_code == 200
-    assert manager_row(manager_id)["password_hash"].startswith("$argon2id$")
+    assert manager_row(manager_id)["password_hash"] == MANAGER_ACTIVATED
 
     listing = client.get("/admin/managers").json()["managers"]
     assert listing[0]["status"] == "active"
@@ -561,7 +543,7 @@ def test_password_errors_do_not_consume_invitation(
     assert invitation_client.get("/auth/me").status_code == 401
 
     later = TestClient(app, base_url=BASE_URL)
-    assert login_manager(later, "POLICY@example.com", "пароль123").status_code == 200
+    assert login_manager(later, "POLICY@example.com", "").status_code == 200
 
 
 def test_accept_requires_csrf_and_keeps_link_usable(
@@ -583,11 +565,7 @@ def test_accept_requires_csrf_and_keeps_link_usable(
     assert missing_preview.status_code == 403
     missing = invitation_client.post(
         "/invitations/accept",
-        json={
-            "token": token,
-            "password": "correct1",
-            "password_confirmation": "correct1",
-        },
+        json={"token": token},
         headers={"Origin": BASE_URL},
     )
     assert missing.status_code == 403
@@ -741,19 +719,13 @@ def test_validation_errors_are_field_scoped_and_do_not_echo_secrets(
     manager_id = int(client.get("/admin/managers").json()["managers"][0]["id"])
     token = mailbox.last_token
 
-    secret = "never-echo-this-password-" + "a" * 1100
-    oversized = accept(client, token, secret)
-    assert oversized.status_code == 422
-    assert oversized.json()["field"] == "password"
-    assert secret not in oversized.text
-
     missing = client.post(
         "/invitations/accept",
-        json={"token": token, "password_confirmation": "correct1"},
+        json={},
         headers=csrf_headers(client),
     )
     assert missing.status_code == 422
-    assert missing.json()["field"] == "password"
+    assert missing.json()["field"] == "token"
 
     token_secret = "never-echo-this-token"
     malformed = client.post(

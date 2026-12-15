@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, insert
 
 from logos_backend import clock, mail, security
 from logos_backend.db import (
+    MANAGER_ACTIVATED,
     create_first_admin,
     database_url,
     manager_otp_requests,
@@ -62,7 +63,7 @@ def login_administrator(test_client: TestClient) -> Any:
 
 
 def add_manager(email: str, password: str | None, name: str = "Manager") -> int:
-    password_hash = security.hash_password(password) if password is not None else None
+    password_hash = MANAGER_ACTIVATED if password is not None else None
     engine = create_engine(database_url())
     try:
         with engine.begin() as connection:

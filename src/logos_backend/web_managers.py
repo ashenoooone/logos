@@ -10,10 +10,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from logos_backend import auth, invitations, mail
-from logos_backend.security import InvalidEmailError, PasswordPolicyError
+from logos_backend.security import InvalidEmailError
 from logos_backend.web_auth import (
     MAX_EMAIL_LENGTH,
-    MAX_PASSWORD_LENGTH,
     SESSION_COOKIE_NAME,
     _set_session_cookie,
     _subject_payload,
@@ -41,8 +40,6 @@ class InvitationPreviewRequest(BaseModel):
 
 class InvitationAcceptRequest(BaseModel):
     token: str
-    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
-    password_confirmation: str = Field(max_length=MAX_PASSWORD_LENGTH)
 
 
 def _isoformat(timestamp: int) -> str:
@@ -199,15 +196,9 @@ def accept_invitation(
     payload: InvitationAcceptRequest,
     request: Request,
 ) -> JSONResponse:
-    """Задаёт пароль, активирует менеджера и сразу открывает браузерную сессию."""
+    """Активирует менеджера и сразу открывает браузерную сессию."""
     try:
-        accepted = invitations.accept_invitation(
-            payload.token,
-            payload.password,
-            payload.password_confirmation,
-        )
-    except PasswordPolicyError as exc:
-        return _field_error("password", str(exc))
+        accepted = invitations.accept_invitation(payload.token)
     except invitations.InvitationInvalidError:
         return _stale_invitation()
 

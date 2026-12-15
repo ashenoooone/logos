@@ -58,7 +58,7 @@ function AdminTiles() {
         {team && (
           <Pills>
             <span>{team.length - pending} активны</span>
-            {pending > 0 && <span>{pending} ждут пароль</span>}
+            {pending > 0 && <span>{pending} ждут активацию</span>}
           </Pills>
         )}
       </HubTile>
@@ -129,7 +129,7 @@ function ManagerTiles() {
       </HubTile>
 
       <HubTile to="/profile" tone="orange" title="Профиль">
-        <Text className="logos-hub-value-sm">Имя, почта, пароль</Text>
+        <Text className="logos-hub-value-sm">Имя и почта</Text>
       </HubTile>
     </div>
   )

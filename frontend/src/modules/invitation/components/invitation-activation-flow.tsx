@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Anchor,
-  Button,
-  Center,
-  List,
-  Loader,
-  PasswordInput,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core'
+import { Alert, Anchor, Button, Center, Loader, Stack, Text, TextInput } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
@@ -17,8 +6,7 @@ import { failureMessage } from '@/common/api-client'
 import { CenteredCard } from '@/common/centered-card'
 import { useSession } from '@/modules/session'
 
-import { previewLinkQueryOptions, submitPassword, type LinkFlow } from '../api/password'
-import { passwordRules } from '../api/password-policy'
+import { activateInvitation, previewInvitationQueryOptions } from '../api/invitation'
 import { useLinkToken } from '../hooks/use-link-token'
 
 type State =
@@ -27,20 +15,15 @@ type State =
   | { kind: 'expired' }
   | { kind: 'error'; status?: number }
 
-const TEXT = {
-  invitation: {
-    title: 'Задайте пароль',
-    expired:
-      'Ссылка уже использована или срок её действия истёк. Попросите администратора отправить новое приглашение.',
-  },
-}
+const EXPIRED_TEXT =
+  'Ссылка уже использована или срок её действия истёк. Попросите администратора отправить новое приглашение.'
 
-/** Экран по одноразовой ссылке: проверка ссылки, ввод пароля, вход после сохранения. */
-export function PasswordSetupFlow({ flow }: { flow: LinkFlow }) {
+/** Экран по одноразовой ссылке: активация доступа без пароля и вход в систему. */
+export function InvitationActivationFlow() {
   const token = useLinkToken()
   const [expired, setExpired] = useState(false)
   const query = useQuery({
-    ...previewLinkQueryOptions(flow, token ?? ''),
+    ...previewInvitationQueryOptions(token ?? ''),
     enabled: token !== null,
   })
 
@@ -68,7 +51,7 @@ export function PasswordSetupFlow({ flow }: { flow: LinkFlow }) {
       )
     case 'expired':
       return (
-        <CenteredCard title="Ссылка устарела" description={TEXT[flow].expired}>
+        <CenteredCard title="Ссылка устарела" description={EXPIRED_TEXT}>
           <Anchor component={Link} to="/login">
             Перейти ко входу
           </Anchor>
@@ -85,11 +68,10 @@ export function PasswordSetupFlow({ flow }: { flow: LinkFlow }) {
     case 'form':
       return (
         <CenteredCard
-          title={TEXT[flow].title}
-          description={state.name ? `${state.name}, придумайте пароль для входа в Logos.` : undefined}
+          title="Активация доступа"
+          description={state.name ? `${state.name}, подтвердите приглашение, чтобы войти в Logos.` : undefined}
         >
-          <PasswordForm
-            flow={flow}
+          <ActivateForm
             token={token ?? ''}
             email={state.email}
             onExpired={() => setExpired(true)}
@@ -99,39 +81,26 @@ export function PasswordSetupFlow({ flow }: { flow: LinkFlow }) {
   }
 }
 
-function PasswordForm({
-  flow,
+function ActivateForm({
   token,
   email,
   onExpired,
 }: {
-  flow: LinkFlow
   token: string
   email: string
   onExpired: () => void
 }) {
   const { setSubject } = useSession()
   const navigate = useNavigate()
-  const [password, setPassword] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  const rules = passwordRules(password, confirmation)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    setSubmitted(true)
-    setServerError(null)
     setFailure(null)
-    if (rules.some((rule) => !rule.ok)) {
-      return
-    }
-
     setPending(true)
     try {
-      const result = await submitPassword(flow, token, password, confirmation)
+      const result = await activateInvitation(token)
       if (result.kind === 'success') {
         setSubject(result.subject)
         await navigate({ to: '/', replace: true })
@@ -141,11 +110,7 @@ function PasswordForm({
         onExpired()
         return
       }
-      if (result.kind === 'invalid-password') {
-        setServerError(result.message)
-      } else {
-        setFailure(failureMessage(result.status))
-      }
+      setFailure(failureMessage(result.status))
     } catch {
       setFailure(failureMessage())
     }
@@ -156,42 +121,16 @@ function PasswordForm({
     <form onSubmit={handleSubmit} noValidate>
       <Stack gap="md">
         <TextInput label="Email" value={email} readOnly autoComplete="username" />
-        <PasswordInput
-          label="Пароль"
-          autoComplete="new-password"
-          required
-          value={password}
-          error={serverError}
-          onChange={(event) => setPassword(event.currentTarget.value)}
-        />
-        <PasswordInput
-          label="Повторите пароль"
-          autoComplete="new-password"
-          required
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.currentTarget.value)}
-        />
-        <List size="sm" spacing={2} listStyleType="none" aria-label="Требования к паролю">
-          {rules.map((rule) => (
-            <List.Item key={rule.label}>
-              <Text
-                span
-                size="sm"
-                c={rule.ok ? 'green.8' : submitted ? 'red.7' : 'dimmed'}
-                data-ok={rule.ok}
-              >
-                {rule.ok ? '✓' : '•'} {rule.label}
-              </Text>
-            </List.Item>
-          ))}
-        </List>
+        <Text size="sm" c="dimmed">
+          Пароль не нужен: после активации вы сможете входить по одноразовому коду на email.
+        </Text>
         {failure && (
           <Alert color="red" role="alert">
             {failure}
           </Alert>
         )}
         <Button type="submit" loading={pending}>
-          Сохранить пароль
+          Активировать доступ
         </Button>
       </Stack>
     </form>

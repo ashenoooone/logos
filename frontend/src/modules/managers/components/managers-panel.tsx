@@ -69,7 +69,7 @@ export function ManagersPanel() {
         <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="lg">
           <Tile tone="violet" value={managers.length} label="Всего в команде" />
           <Tile tone="green" value={active.length} label="Активны" />
-          <Tile tone="orange" value={pending.length} label="Ждут пароль" />
+          <Tile tone="orange" value={pending.length} label="Ждут активацию" />
         </SimpleGrid>
       )}
 
@@ -79,7 +79,7 @@ export function ManagersPanel() {
           <Title order={2} pb="sm" style={{ borderBottom: '2px solid var(--mantine-color-ink-6)' }}>
             Команда
           </Title>
-          {/* Ожидающие пароль — первыми: по ним нужно действие. */}
+          {/* Ожидающие активацию — первыми: по ним нужно действие. */}
           {[...pending, ...active].map((manager) => (
             <ManagerRow key={manager.id} manager={manager} onInvite={invite} />
           ))}
@@ -130,7 +130,7 @@ function ManagerRow({ manager, onInvite }: { manager: Manager; onInvite: (manage
       </Group>
       <Group gap="sm" wrap="nowrap">
         <Badge color={isPending ? 'orange' : 'green'} variant="light">
-          {isPending ? 'Ожидает пароль' : 'Активен'}
+          {isPending ? 'Ожидает активацию' : 'Активен'}
         </Badge>
         {isPending && (
           <Button size="xs" variant="default" onClick={() => onInvite(manager)}>
@@ -152,7 +152,7 @@ function describe(outcome: Exclude<InvitationOutcome, { kind: 'unauthorized' }>)
         text: `Менеджер ${outcome.manager.name} сохранён, но письмо на ${outcome.manager.email} не отправлено: почтовый сервер недоступен. Повторите приглашение позже.`,
       }
     case 'already-accepted':
-      return { color: 'blue', text: 'Менеджер уже задал пароль — приглашение больше не нужно.' }
+      return { color: 'blue', text: 'Менеджер уже активировал доступ — приглашение больше не нужно.' }
     case 'not-found':
       return { color: 'red', text: 'Менеджер не найден. Список обновлён.' }
   }

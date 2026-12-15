@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 
 import { failureMessage } from '@/common/api-client'
 import { CenteredCard } from '@/common/centered-card'
-import { useLinkToken } from '@/modules/password'
+import { useLinkToken } from '@/modules/invitation'
 import { useSession } from '@/modules/session'
 
 import { confirmEmailQueryOptions } from '../api/account'

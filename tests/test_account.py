@@ -1,4 +1,4 @@
-"""Профиль менеджера: подтверждение нового email и смена пароля."""
+"""Профиль менеджера: подтверждение нового email."""
 
 from __future__ import annotations
 
@@ -106,55 +106,3 @@ def test_email_link_expires_after_24_hours(
         "/account/email/confirm", json={"token": sent[-1][1]}, headers=csrf_headers(client)
     )
     assert confirm.status_code == 410
-
-
-def test_password_change_signs_out_other_devices_but_keeps_current(
-    database: None, fake_clock: FakeClock
-) -> None:
-    add_active_manager("user@example.com", "correct1")
-    current, other = new_client(), new_client()
-    login_manager(current, "user@example.com", "correct1")
-    login_manager(other, "user@example.com", "correct1")
-
-    response = current.post(
-        "/account/password",
-        json={
-            "current_password": "correct1",
-            "new_password": "fresh-pass2",
-            "new_password_confirmation": "fresh-pass2",
-        },
-        headers=csrf_headers(current),
-    )
-    assert response.status_code == 200
-    assert current.get("/auth/me").status_code == 200
-    assert other.get("/auth/me").status_code == 401
-    assert login_manager(new_client(), "user@example.com", "fresh-pass2").status_code == 200
-    assert login_manager(new_client(), "user@example.com", "correct1").status_code == 200
-
-
-@pytest.mark.parametrize(
-    ("body", "field"),
-    [
-        ({"current_password": ""}, "current_password"),
-        ({"current_password": "wrong999"}, "current_password"),
-        ({"new_password_confirmation": "other-pass2"}, "new_password_confirmation"),
-        ({"new_password": "short1", "new_password_confirmation": "short1"}, "new_password"),
-    ],
-)
-def test_password_not_changed_on_invalid_input(
-    database: None, fake_clock: FakeClock, body: dict[str, str], field: str
-) -> None:
-    add_active_manager("user@example.com", "correct1")
-    client = new_client()
-    login_manager(client, "user@example.com", "correct1")
-
-    payload = {
-        "current_password": "correct1",
-        "new_password": "fresh-pass2",
-        "new_password_confirmation": "fresh-pass2",
-        **body,
-    }
-    response = client.post("/account/password", json=payload, headers=csrf_headers(client))
-    assert response.status_code == 422
-    assert response.json()["field"] == field
-    assert login_manager(new_client(), "user@example.com", "correct1").status_code == 200
