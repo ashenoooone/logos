@@ -106,7 +106,7 @@ export function ClientNotes({ conversationId }: { conversationId: number }) {
     }
     if (success.includes(String(response.status)) && response.data.notes) {
       queryClient.setQueryData(notesQueryOptions(conversationId).queryKey, {
-        status: response.status,
+        status: 200,
         data: response.data,
       })
       return true
