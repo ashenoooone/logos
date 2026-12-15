@@ -147,28 +147,6 @@
   max-width: 44rem;
 }
 
-/* Ценность истории для пользователя — одна строка под цитатой. */
-.story-value {
-  margin: 0.7rem 0 0 !important;
-  padding-left: 0.9rem;
-  border-left: 3px solid var(--green);
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.35;
-  max-width: 46rem;
-}
-
-.story-value-admin { border-left-color: var(--violet); }
-
-.story-value-label {
-  margin-right: 0.5rem;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
 .story-body {
   display: grid;
   grid-template-columns: 1fr 1.05fr;

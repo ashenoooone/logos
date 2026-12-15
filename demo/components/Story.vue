@@ -7,7 +7,6 @@ const props = defineProps<{
   role: 'Администратор' | 'Менеджер'
   title: string
   story: string
-  value: string
   img: string
   caption?: string
 }>()
@@ -24,9 +23,6 @@ const src = computed(() => (props.img.startsWith('/') ? `${base}${props.img}` : 
     </header>
     <h1 class="story-title">{{ title }}</h1>
     <p class="story-quote">{{ story }}</p>
-    <p class="story-value" :class="role === 'Администратор' ? 'story-value-admin' : 'story-value-manager'">
-      <span class="story-value-label">Ценность</span>{{ value }}
-    </p>
     <div class="story-body">
       <div class="story-criteria"><slot /></div>
       <figure class="story-mockup" v-motion :initial="{ opacity: 0, y: 24 }" :enter="{ opacity: 1, y: 0, transition: { delay: 150 } }">
