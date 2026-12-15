@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue'
+
+const props = defineProps<{
   no: string
   log: string
   role: 'Администратор' | 'Менеджер'
@@ -7,7 +9,11 @@ defineProps<{
   story: string
   value: string
   img: string
+  caption?: string
 }>()
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+const src = computed(() => (props.img.startsWith('/') ? `${base}${props.img}` : props.img))
 </script>
 
 <template>
@@ -24,8 +30,8 @@ defineProps<{
     <div class="story-body">
       <div class="story-criteria"><slot /></div>
       <figure class="story-mockup" v-motion :initial="{ opacity: 0, y: 24 }" :enter="{ opacity: 1, y: 0, transition: { delay: 150 } }">
-        <img :src="img" :alt="`Макет: ${title}`" />
-        <figcaption>Макет из YouGile</figcaption>
+        <img :src="src" :alt="`${caption ?? 'Макет'}: ${title}`" />
+        <figcaption>{{ caption ?? 'Макет из YouGile' }}</figcaption>
       </figure>
     </div>
   </div>
