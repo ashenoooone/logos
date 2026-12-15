@@ -1,7 +1,7 @@
 """FastAPI-приложение: готовность БД, аутентификация и продуктовые маршруты.
 
 Единое приложение подключает роутеры авторизации, приглашений, профиля,
-каналов, входящих и тегов. Lifespan запускает фоновый опрос Telegram.
+каналов, входящих и тегов. Lifespan запускает фоновый опрос каналов.
 """
 
 
@@ -54,10 +54,10 @@ class BodyLimit:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Опрос Telegram в фоновом потоке; daemon не держит процесс на long poll."""
+    """Опрос каналов в фоновом потоке; daemon не держит процесс на long poll."""
     stop = threading.Event()
     poller = threading.Thread(
-        target=channels.run_poller, args=(stop,), name="telegram-poller", daemon=True
+        target=channels.run_poller, args=(stop,), name="channel-poller", daemon=True
     )
     poller.start()
     try:

@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { apiGet } from '@/common/api-client'
 
-export type ChannelFilter = 'all' | 'telegram'
+export type ChannelFilter = 'all' | 'telegram' | 'vk'
 
 export interface ReportFilters {
   from: string

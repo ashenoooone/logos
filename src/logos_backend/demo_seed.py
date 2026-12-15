@@ -156,7 +156,7 @@ def _connect_bot(connection: Connection, now: int) -> None:
             {"drop_pending_updates": "true"},
             channels.REQUEST_TIMEOUT_SECONDS,
         )
-    except (channels.InvalidTokenError, channels.TelegramUnavailableError):
+    except (channels.InvalidTokenError, channels.BotUnavailableError):
         logger.warning("Demo bot not connected; connect it on /channels")
         return
     connection.execute(

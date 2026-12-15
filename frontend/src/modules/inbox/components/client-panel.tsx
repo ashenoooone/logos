@@ -91,7 +91,7 @@ export function ClientPanel({
                     {formatDate(appeal.started_at)}
                   </Text>
                   <Badge size="xs" variant="outline" color="gray">
-                    {channelLabel(appeal.channel)}
+                    {channelLabel(appeal.channel, appeal.channel_name)}
                   </Badge>
                 </Group>
                 <Text size="sm" fw={500} lineClamp={2}>

@@ -1,4 +1,4 @@
-import { TELEGRAM_LABEL } from '@/common/channel-label'
+import { channelLabel } from '@/common/channel-label'
 import {
   Alert,
   Anchor,
@@ -10,6 +10,7 @@ import {
   Paper,
   PasswordInput,
   SimpleGrid,
+  SegmentedControl,
   Stack,
   Text,
   TextInput,
@@ -38,22 +39,25 @@ const ERRORS: Record<NonNullable<Channel['error']>, string> = {
 function message(result: Exclude<Result<unknown>, { kind: 'success' | 'unauthorized' }>) {
   switch (result.kind) {
     case 'invalid-token':
-      return 'Неверный токен. Проверьте, что скопировали его из @BotFather целиком.'
+      return 'Проверьте токен и права доступа к сообщениям.'
+    case 'settings':
+      return 'Включите Long Poll API и событие «Входящее сообщение» в настройках сообщества.'
+    case 'wrong-channel':
+      return 'Токен принадлежит другому каналу. Для него нажмите «Добавить канал».'
     case 'already-connected':
       return 'Канал уже подключён. Обновите страницу.'
     case 'unavailable':
-      return 'Telegram недоступен. Повторите попытку позже.'
+      return 'Сервис недоступен. Повторите попытку позже.'
     case 'failed':
       return failureMessage(result.status)
   }
 }
 
-/** Раздел «Каналы»: один Telegram-бот, подключение по токену, статус, отключение. */
 export function ChannelsPanel() {
   const { setSubject } = useSession()
   const queryClient = useQueryClient()
   const query = useQuery(channelQueryOptions)
-  const [formOpen, setFormOpen] = useState(false)
+  const [form, setForm] = useState<Channel | 'new' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [disconnecting, setDisconnecting] = useState(false)
 
@@ -64,21 +68,18 @@ export function ChannelsPanel() {
     }
   }, [unauthorized, setSubject])
 
-  function store(channel: Channel) {
-    const next: Result<Channel> = { kind: 'success', value: channel }
-    queryClient.setQueryData(channelQueryOptions.queryKey, next)
+  function refresh() {
+    void queryClient.invalidateQueries({ queryKey: channelQueryOptions.queryKey })
   }
 
-  async function handleDisconnect() {
-    if (!window.confirm('Отключить канал? Новые сообщения перестанут приходить.')) {
-      return
-    }
+  async function handleDisconnect(channel: Channel) {
+    if (!window.confirm(`Отключить @${channel.bot_username}? Новые сообщения перестанут приходить.`)) return
     setDisconnecting(true)
     setNotice(null)
     try {
-      const result = await disconnectChannel()
+      const result = await disconnectChannel(channel.id)
       if (result.kind === 'success') {
-        store(result.value)
+        refresh()
       } else if (result.kind === 'unauthorized') {
         setSubject(null)
       } else {
@@ -91,18 +92,23 @@ export function ChannelsPanel() {
   }
 
   const data = query.data
-  const channel = data?.kind === 'success' ? data.value : null
+  const channels = data?.kind === 'success' ? data.value : null
 
   return (
     <Stack gap="lg">
-      <Group gap="xs" align="baseline">
-        <Title order={1}>Каналы</Title>
-        {channel && (
-          <Text size="sm" c="dimmed">
-            работает {channel.status === 'connected' ? 1 : 0} из 1
-          </Text>
-        )}
-      </Group>
+      <Stack gap={4}>
+        <Group gap="sm" align="baseline">
+          <Title order={1}>Каналы</Title>
+          {channels && (
+            <Text size="sm" c="dimmed">
+              работает {channels.filter((item) => item.status === 'connected').length} из {channels.length}
+            </Text>
+          )}
+        </Group>
+        <Text c="dimmed">
+          Подключите мессенджеры, чтобы новые сообщения клиентов попадали во «Входящие».
+        </Text>
+      </Stack>
 
       {notice && (
         <Alert color="red" role="alert" withCloseButton onClose={() => setNotice(null)}>
@@ -111,7 +117,7 @@ export function ChannelsPanel() {
       )}
 
       {(query.isPending || unauthorized) && <Loader aria-label="Загрузка каналов" />}
-      {(query.isError || (data && !channel && !unauthorized)) && (
+      {(query.isError || (data && !channels && !unauthorized)) && (
         <Alert color="red" title="Не удалось загрузить каналы">
           <Stack gap="xs" align="flex-start">
             <span>{data && data.kind === 'failed' ? failureMessage(data.status) : failureMessage()}</span>
@@ -122,31 +128,87 @@ export function ChannelsPanel() {
         </Alert>
       )}
 
-      {channel && (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
-          <ChannelCard
-            channel={channel}
-            disconnecting={disconnecting}
-            onConnect={() => setFormOpen(true)}
-            onDisconnect={handleDisconnect}
-          />
-          {formOpen && channel.status !== 'connected' && (
-            <ConnectForm
-              defaultName={channel.name ?? ''}
-              onCancel={() => setFormOpen(false)}
-              onConnected={(value) => {
-                store(value)
-                setFormOpen(false)
-              }}
-            />
-          )}
-        </SimpleGrid>
+      {channels && (
+        <div className="logos-channels-layout">
+          <Stack gap="md" style={{ minWidth: 0 }}>
+            {!form && <Button style={{ alignSelf: 'flex-start' }} onClick={() => setForm('new')}>Добавить канал</Button>}
+            {form && (
+              <ConnectForm
+                key={form === 'new' ? 'new' : form.id}
+                channel={form === 'new' ? null : form}
+                onCancel={() => setForm(null)}
+                onConnected={() => {
+                  refresh()
+                  setForm(null)
+                }}
+              />
+            )}
+            <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="lg">
+              {channels.map((channel) => (
+                <ChannelCard
+                  key={channel.id}
+                  channel={channel}
+                  disconnecting={disconnecting}
+                  onConnect={() => setForm(channel)}
+                  onDisconnect={() => void handleDisconnect(channel)}
+                />
+              ))}
+            </SimpleGrid>
+          </Stack>
+          <ChannelGuide />
+        </div>
       )}
 
       <Text size="xs" c="dimmed">
         Каналами управляет только администратор. После отключения переписка остаётся.
       </Text>
     </Stack>
+  )
+}
+
+/** Карточка-подсказка рядом со списком каналов: заполняет пустое место и объясняет шаги. */
+function ChannelGuide() {
+  const steps = [
+    ['Подготовьте канал', 'В Telegram отправьте /newbot боту @BotFather. В ВК включите сообщения сообщества и Long Poll API.'],
+    ['Скопируйте токен', 'Для Telegram подойдёт токен бота, для ВКонтакте — ключ доступа сообщества с правами на сообщения и документы.'],
+    ['Добавьте в Logos', 'Нажмите «Добавить канал», выберите сервис и вставьте токен. Logos сам проверит доступ.'],
+  ]
+  return (
+    <Paper className="logos-info-card" bg="gray.0" p={{ base: 'md', sm: 'lg' }}>
+      <Stack gap="md">
+        <Stack gap={2}>
+          <Title order={2} fz="lg">
+            Как подключить канал
+          </Title>
+          <Text size="sm" c="dimmed">
+            Можно подключить несколько ботов и сообществ — все диалоги соберутся в одном окне.
+          </Text>
+        </Stack>
+        <Stack gap="sm">
+          {steps.map(([title, text], index) => (
+            <div className="logos-info-step" key={title}>
+              <span className="logos-info-step-number" aria-hidden="true">
+                {index + 1}
+              </span>
+              <Stack gap={2}>
+                <Text size="sm" fw={600}>
+                  {title}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {text}
+                </Text>
+              </Stack>
+            </div>
+          ))}
+        </Stack>
+        <div className="logos-info-note">
+          <Text size="sm" c="dimmed">
+            Токены хранятся на сервере и не показываются после сохранения. Отключение канала не
+            удаляет уже полученную переписку.
+          </Text>
+        </div>
+      </Stack>
+    </Paper>
   )
 }
 
@@ -171,7 +233,7 @@ function ChannelCard({
       <Stack gap="sm">
         <Group justify="space-between" wrap="nowrap">
           <Title order={2} fz="lg">
-            {TELEGRAM_LABEL}
+            {channelLabel(channel.provider)}
           </Title>
           {channel.status === 'connected' && (
             <Badge color="green" variant="light">
@@ -198,13 +260,14 @@ function ChannelCard({
         {isError && channel.error && <Text size="sm">{ERRORS[channel.error]}</Text>}
 
         <Group>
-          {channel.status === 'connected' && (
+          {channel.status !== 'disconnected' && (
             <Anchor component="button" size="sm" onClick={onDisconnect} disabled={disconnecting}>
               Отключить
             </Anchor>
           )}
           {isError && <Button onClick={onConnect}>Переподключить</Button>}
-          {channel.status === 'disconnected' && (
+          {!channel.can_reconnect && <Text size="sm">Архив. Добавьте бота как новый канал.</Text>}
+          {channel.status === 'disconnected' && channel.can_reconnect && (
             <Button variant="default" onClick={onConnect}>
               Подключить
             </Button>
@@ -216,17 +279,18 @@ function ChannelCard({
 }
 
 function ConnectForm({
-  defaultName,
+  channel,
   onCancel,
   onConnected,
 }: {
-  defaultName: string
+  channel: Channel | null
   onCancel: () => void
   onConnected: (channel: Channel) => void
 }) {
   const { setSubject } = useSession()
   const [token, setToken] = useState('')
-  const [name, setName] = useState(defaultName)
+  const [name, setName] = useState(channel?.name ?? '')
+  const [provider, setProvider] = useState<Channel['provider']>(channel?.provider ?? 'telegram')
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [found, setFound] = useState<string | null>(null)
   const [pending, setPending] = useState<'check' | 'connect' | null>(null)
@@ -254,7 +318,7 @@ function ConnectForm({
   }
 
   async function handleCheck() {
-    const username = await run('check', () => checkToken(token))
+    const username = await run('check', () => checkToken(provider, token))
     if (username) {
       setFound(username)
     }
@@ -262,9 +326,9 @@ function ConnectForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const channel = await run('connect', () => connectChannel(token, name))
-    if (channel) {
-      onConnected(channel)
+    const connected = await run('connect', () => connectChannel(provider, token, name, channel?.id))
+    if (connected) {
+      onConnected(connected)
     }
   }
 
@@ -273,14 +337,67 @@ function ConnectForm({
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
           <Title order={2} fz="lg">
-            Подключить {TELEGRAM_LABEL}
+            Подключить {channel ? `@${channel.bot_username}` : 'канал'}
           </Title>
-          <List type="ordered" size="sm" c="dimmed">
-            <List.Item>Создайте бота у @BotFather</List.Item>
-            <List.Item>Скопируйте токен и вставьте ниже</List.Item>
-          </List>
+          {!channel && (
+            <SegmentedControl
+              disabled={pending !== null}
+              value={provider}
+              data={[{ value: 'telegram', label: 'Telegram' }, { value: 'vk', label: 'ВКонтакте' }]}
+              onChange={(value) => {
+                setProvider(value as Channel['provider'])
+                setToken('')
+                setFound(null)
+                setTokenError(null)
+              }}
+            />
+          )}
+          {provider === 'vk' ? (
+            <details open>
+              <Text component="summary" fw={600} size="sm" style={{ cursor: 'pointer' }}>
+                Как настроить сообщество ВКонтакте
+              </Text>
+              <Text size="sm" my="xs">
+                Откройте сообщество на компьютере с правами администратора. Отдельный бот не нужен.
+              </Text>
+              <List type="ordered" size="sm" spacing="xs">
+                <List.Item>
+                  <strong>Включите сообщения.</strong> В разделе «Управление → Сообщения» включите
+                  «Сообщения сообщества» и «Возможности ботов». Сохраните изменения.
+                </List.Item>
+                <List.Item>
+                  <strong>Создайте ключ.</strong> Откройте «Управление → Дополнительно → Работа с API →
+                  Ключи доступа». Нажмите «Создать ключ», разрешите доступ к сообщениям и документам
+                  сообщества. Подтвердите создание и скопируйте ключ.
+                </List.Item>
+                <List.Item>
+                  <strong>Включите Long Poll API.</strong> В разделе «Работа с API» откройте вкладку
+                  «Long Poll API», включите её и выберите версию 5.199. В «Типы событий → Сообщения»
+                  отметьте «Входящее сообщение» и сохраните настройки.
+                </List.Item>
+                {import.meta.env.VITE_MOCK !== '1' && (
+                  <List.Item>
+                    <strong>Подключите сообщество.</strong> Вставьте ключ ниже, нажмите «Проверить
+                    подключение», затем «Подключить». Отправьте со своей страницы новое сообщение
+                    сообществу и проверьте «Входящие» менеджера в Logos.
+                  </List.Item>
+                )}
+              </List>
+            </details>
+          ) : import.meta.env.VITE_MOCK !== '1' && (
+            <List type="ordered" size="sm" c="dimmed">
+              <List.Item>Создайте бота у @BotFather</List.Item>
+              <List.Item>Скопируйте токен и вставьте ниже</List.Item>
+              <List.Item>Logos отключит вебхук бота и пропустит накопленные сообщения.</List.Item>
+            </List>
+          )}
+          {import.meta.env.VITE_MOCK === '1' && (
+            <Alert>Демо без подключения к мессенджерам. Используйте demo-1, demo-2 и т. д. Не вводите настоящий токен.</Alert>
+          )}
           <PasswordInput
-            label="Токен бота"
+            label={provider === 'vk' ? 'Ключ доступа сообщества' : 'Токен бота'}
+            disabled={pending !== null}
+            maxLength={512}
             required
             autoComplete="off"
             value={token}
@@ -292,7 +409,7 @@ function ConnectForm({
           />
           <TextInput
             label="Как назвать в Logos"
-            placeholder={TELEGRAM_LABEL}
+            placeholder={found ?? channelLabel(provider)}
             maxLength={200}
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}

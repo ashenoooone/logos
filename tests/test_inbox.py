@@ -46,7 +46,7 @@ def bot_api(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             return state["updates"]
         if method in ("sendMessage", "sendDocument"):
             if state["fail"]:
-                raise channels.TelegramUnavailableError
+                raise channels.BotUnavailableError
             state["sent"].append((method, params, file))
             return {"message_id": 900 + len(state["sent"])}
         return True
@@ -243,3 +243,65 @@ def test_client_history_merges_channels_and_excludes_active(
         ("Первый вопрос", "telegram"),
     ]
     assert {item["status"] for item in history["appeals"]} == {"closed"}
+
+
+def test_channel_isolation_and_reconnect(database: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    from logos_backend import inbox, vk
+
+    sent: list[str] = []
+    other = "789:" + "B" * 35
+
+    def telegram(token: str, method: str, *args: Any) -> Any:
+        if method == "getMe":
+            return {"username": "sales" if token == TOKEN else "support"}
+        if method == "getUpdates":
+            return [incoming(1, 10, text="Вопрос")]
+        if method == "sendMessage":
+            sent.append(token)
+            return {"message_id": 20}
+        return True
+
+    def vk_api(token: str, method: str, **params: Any) -> Any:
+        assert token == "vk-test"
+        if method == "messages.send":
+            assert params["peer_id"] == 77
+            sent.append(token)
+            return 25
+        return {
+            "groups.getTokenPermissions": {"permissions": [{"name": "messages"}]},
+            "groups.getById": {"groups": [{"id": 789, "screen_name": "community"}]},
+            "groups.getLongPollSettings": {"is_enabled": True, "events": {"message_new": 1}},
+            "groups.getLongPollServer": {"server": "https://lp.vk.com", "key": "key", "ts": "1"},
+            "users.get": [{"first_name": "Мария"}],
+        }[method]
+
+    monkeypatch.setattr(channels, "_call", telegram)
+    monkeypatch.setattr(vk, "call", vk_api)
+    event = {
+        "type": "message_new",
+        "group_id": 789,
+        "object": {"message": {"peer_id": 77, "from_id": 77, "id": 10, "text": "Вопрос"}},
+    }
+    monkeypatch.setattr(vk, "_request", lambda *a, **kw: {"ts": "2", "updates": [event, event]})
+
+    manager = add_active_manager()
+    sales = channels.connect(TOKEN, "Продажи")
+    support = channels.connect(other, "Поддержка")
+    community = channels.connect("vk-test", "ВК", "vk")
+    for item in (sales, support, community):
+        channels.poll_once(item.id)
+    listing: Any = inbox.list_conversations(manager)
+    assert listing["unread_total"] == 3
+    ids = {row["channel_id"]: row["id"] for row in listing["conversations"]}
+    assert len(set(ids.values())) == 3
+    channels.disconnect(sales.id)
+    failed = inbox.reply(ids[sales.id], "Ответ", manager)
+    assert failed["status"] == "failed"
+    assert inbox.reply(ids[support.id], "Ответ", manager)["status"] == "delivered"
+    assert inbox.reply(ids[community.id], "Ответ", manager)["status"] == "delivered"
+    with pytest.raises(channels.WrongChannelError):
+        channels.connect(other, "", channel_id=sales.id)
+    assert channels.connect(TOKEN, "", channel_id=sales.id).id == sales.id
+    assert isinstance(failed["id"], int)
+    assert inbox.retry(failed["id"])["status"] == "delivered"
+    assert sent == [other, "vk-test", TOKEN]

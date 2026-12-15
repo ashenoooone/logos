@@ -18,11 +18,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 
 from logos_backend import clock
 from logos_backend.config import get_company_timezone
-from logos_backend.db import _create_engine, managers, messages
+from logos_backend.db import _create_engine, conversations, managers, messages
 
 IN = "in"
 OUT = "out"
@@ -90,7 +90,7 @@ def _epoch_bounds(period: Period) -> tuple[int, int]:
     return int(start.timestamp()), int(end.timestamp())
 
 
-def _conversation_stats(period: Period) -> list[ConversationStats]:
+def _conversation_stats(period: Period, channel: str) -> list[ConversationStats]:
     """Обращения периода: у каждого первый ответ и последнее сообщение периода."""
     start, end = _epoch_bounds(period)
     engine = _create_engine()
@@ -105,7 +105,12 @@ def _conversation_stats(period: Period) -> list[ConversationStats]:
                         messages.c.manager_id,
                         messages.c.created_at,
                     )
-                    .where(messages.c.created_at >= start, messages.c.created_at < end)
+                    .join(conversations)
+                    .where(
+                        messages.c.created_at >= start,
+                        messages.c.created_at < end,
+                        true() if channel == "all" else conversations.c.channel == channel,
+                    )
                     .order_by(messages.c.created_at, messages.c.id)
                 )
                 .mappings()
@@ -149,9 +154,7 @@ def _conversation_stats(period: Period) -> list[ConversationStats]:
         result.append(
             ConversationStats(
                 manager_id=reply.manager_id if reply is not None else None,
-                response_seconds=(
-                    reply.created_at - first_incoming if reply is not None else None
-                ),
+                response_seconds=(reply.created_at - first_incoming if reply is not None else None),
                 closed=last_direction == OUT,
             )
         )
@@ -179,16 +182,14 @@ def build_report(
 ) -> dict[str, object]:
     """Собирает KPI и строки таблицы по менеджерам; фильтры уже проверены HTTP-слоем."""
     period = resolve_period(start, end)
-    stats = _conversation_stats(period)
+    stats = _conversation_stats(period, channel)
 
     engine = _create_engine()
     try:
         with engine.connect() as connection:
             manager_rows = (
                 connection.execute(
-                    select(managers.c.id, managers.c.name).order_by(
-                        managers.c.name, managers.c.id
-                    )
+                    select(managers.c.id, managers.c.name).order_by(managers.c.name, managers.c.id)
                 )
                 .mappings()
                 .all()
@@ -200,8 +201,6 @@ def build_report(
     if manager_id is not None and manager_id not in manager_names:
         raise ManagerNotFoundError
 
-    # Канал пока один — Telegram; фильтр «Все каналы» и «Telegram» дают одинаковые
-    # цифры, но форма ответа сохраняет выбор в шапке CSV.
     filtered = (
         stats if manager_id is None else [item for item in stats if item.manager_id == manager_id]
     )
@@ -217,9 +216,7 @@ def build_report(
         for item_id, name in selected:
             own = [item for item in filtered if item.manager_id == item_id]
             table.append({"id": item_id, "name": name, **_summary(own)})
-        table.sort(
-            key=lambda row: (-cast(int, row["conversations"]), str(row["name"]))
-        )
+        table.sort(key=lambda row: (-cast(int, row["conversations"]), str(row["name"])))
         attributed = sum(cast(int, row["conversations"]) for row in table)
         unanswered = (summary["conversations"] or 0) - attributed
         if manager_id is None and unanswered:

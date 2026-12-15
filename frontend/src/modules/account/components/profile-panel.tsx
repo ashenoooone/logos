@@ -1,5 +1,6 @@
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Checkbox,
@@ -31,13 +32,37 @@ export function ProfilePanel() {
     return null
   }
   return (
-    <Stack gap="lg">
-      <Title order={1}>Профиль</Title>
-      <Stack gap={0} style={{ borderTop: '2px solid var(--mantine-color-ink-6)' }}>
-        <NameForm name={subject.name} />
-        <EmailForm email={subject.email} />
-        <PasswordForm email={subject.email} />
+    <Stack gap="xl">
+      <Stack gap={4}>
+        <Title order={1}>Профиль</Title>
+        <Text c="dimmed">Личные данные и безопасность учётной записи.</Text>
       </Stack>
+      <div className="logos-profile-grid">
+        <aside className="logos-profile-summary">
+          <Avatar size={72} radius="xl" color="initials" name={subject.name} />
+          <Stack gap={2}>
+            <Text fz="xl" fw={600} style={{ overflowWrap: 'anywhere' }}>
+              {subject.name}
+            </Text>
+            <Text size="sm" c="gray.4" style={{ overflowWrap: 'anywhere' }}>
+              {subject.email}
+            </Text>
+          </Stack>
+          <div className="logos-profile-tags">
+            <span>Менеджер</span>
+            <span>Доступ активен</span>
+          </div>
+          <Text size="sm" c="gray.4" lh={1.5}>
+            Email меняется только после подтверждения по ссылке из письма. Смена пароля завершает
+            сессии на других устройствах.
+          </Text>
+        </aside>
+        <Stack gap={0} style={{ borderTop: '2px solid var(--mantine-color-ink-6)' }}>
+          <NameForm name={subject.name} />
+          <EmailForm email={subject.email} />
+          <PasswordForm email={subject.email} />
+        </Stack>
+      </div>
     </Stack>
   )
 }

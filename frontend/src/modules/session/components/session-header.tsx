@@ -32,10 +32,22 @@ export function SessionHeader({ managerLinks }: { managerLinks?: ReactNode }) {
     setPending(false)
   }
 
+  const initials =
+    subject.type === 'manager'
+      ? subject.name
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((word) => word[0])
+          .join('')
+          .toUpperCase()
+      : 'А'
+
   return (
-    <Group justify="space-between" wrap="wrap" gap="sm" px="lg">
+    <Group className="logos-header-inner" justify="space-between" wrap="wrap" gap="sm" px="lg">
       <Group gap="lg" wrap="wrap">
-        <Anchor component={Link} to="/" fw={700} fz="xl" c="white" underline="never" mr="sm">
+        <Anchor component={Link} to="/" className="logos-brand" underline="never" mr="sm">
+          <span className="logos-brand-mark" aria-hidden="true" />
           Logos
         </Anchor>
         {subject.type === 'administrator' && (
@@ -67,18 +79,23 @@ export function SessionHeader({ managerLinks }: { managerLinks?: ReactNode }) {
         )}
       </Group>
       <Group gap="sm" wrap="wrap">
-        {subject.type === 'administrator' ? (
-          <Text size="sm" c="gray.4">
-            Администратор
-          </Text>
-        ) : (
-          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-            {subject.name}{' '}
-            <Text span size="sm" c="gray.4">
-              {subject.email}
+        <Group gap="xs" wrap="nowrap" className="logos-user">
+          <span className="logos-user-avatar" aria-hidden="true">
+            {initials}
+          </span>
+          {subject.type === 'administrator' ? (
+            <Text size="sm" c="gray.3">
+              Администратор
             </Text>
-          </Text>
-        )}
+          ) : (
+            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+              {subject.name}{' '}
+              <Text span size="sm" c="gray.4">
+                {subject.email}
+              </Text>
+            </Text>
+          )}
+        </Group>
         <Button size="compact-sm" variant="white" onClick={handleLogout} loading={pending}>
           Выйти
         </Button>

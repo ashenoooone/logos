@@ -101,14 +101,16 @@ interface Db {
   invitations: Record<string, Id>
   otp: Record<string, string>
   emailChanges: Record<string, { manager_id: Id; email: string }>
-  channel: {
-    provider: 'telegram'
+  channels: {
+    id: number
+    can_reconnect: boolean
+    provider: 'telegram' | 'vk'
     name: string | null
     bot_username: string | null
     status: 'connected' | 'error' | 'disconnected'
     error: null
     updated_at: string | null
-  }
+  }[]
   conversations: ConversationRow[]
   messages: MessageRow[]
   tags: TagRow[]
@@ -221,14 +223,16 @@ function seed(): Db {
     invitations: {},
     otp: {},
     emailChanges: {},
-    channel: {
+    channels: [{
+      id: 1,
+      can_reconnect: true,
       provider: 'telegram',
       name: 'Telegram',
-      bot_username: 'logos_demo_bot',
+      bot_username: 'demo_telegram_1',
       status: 'connected',
       error: null,
       updated_at: ago(60 * 24 * 30),
-    },
+    }],
     conversations: [],
     messages: [],
     tags: TAGS.map(([name, author_id], index) => ({ id: index + 1, name, author_id })),
@@ -301,7 +305,9 @@ function load(): Db {
   const raw = localStorage.getItem(KEY)
   if (raw) {
     try {
-      return JSON.parse(raw) as Db
+      const db = JSON.parse(raw) as Db
+      db.channels ??= seed().channels
+      return db
     } catch {
       // битые данные — пересоздаём
     }
@@ -509,32 +515,38 @@ route('POST', '/account/password', 'manager', ({ db, body }) => {
 })
 
 // Каналы
-route('GET', '/admin/channels', 'admin', ({ db }) => [200, { channel: db.channel }])
-const botName = (value: unknown) => {
-  const match = /^(\d{6,}):[\w-]{20,}$/.exec(str(value))
-  return match ? `demo_${match[1].slice(-4)}_bot` : null
-}
-route('POST', '/admin/channels/telegram/check', 'admin', ({ body }) => {
-  const username = botName(body.token)
-  return username ? [200, { bot_username: username }] : fieldError('token', 'Invalid bot token')
-})
-route('POST', '/admin/channels/telegram', 'admin', ({ db, body }) => {
-  if (db.channel.status === 'connected') return [409, { detail: 'Channel already connected' }]
-  const username = botName(body.token)
-  if (!username) return fieldError('token', 'Invalid bot token')
-  db.channel = {
-    provider: 'telegram',
-    name: str(body.name) || 'Telegram',
-    bot_username: username,
-    status: 'connected',
-    error: null,
-    updated_at: ago(0),
+route('GET', '/admin/channels', 'admin', ({ db }) => [200, { channels: db.channels }])
+for (const provider of ['telegram', 'vk'] as const) {
+  function demoBot(value: unknown) {
+    const match = /^demo-(\d{1,9})$/.exec(str(value))
+    return match ? `demo_${provider}_${match[1]}` : null
   }
-  return [200, { channel: db.channel }]
-})
-route('POST', '/admin/channels/telegram/disconnect', 'admin', ({ db }) => {
-  db.channel = { ...db.channel, status: 'disconnected', updated_at: ago(0) }
-  return [200, { channel: db.channel }]
+  route('POST', `/admin/channels/${provider}/check`, 'admin', ({ body }) => {
+    const username = demoBot(body.token)
+    return username ? [200, { bot_username: username }] : fieldError('token', 'Invalid bot token')
+  })
+  route('POST', `/admin/channels/${provider}`, 'admin', ({ db, body }) => {
+    const username = demoBot(body.token)
+    if (!username) return fieldError('token', 'Invalid bot token')
+    const existing = db.channels.find((item) => item.bot_username === username)
+    if (body.channel_id && existing?.id !== body.channel_id) return fieldError('channel_id')
+    if (existing?.status === 'connected') return [409, { detail: 'Channel already connected' }]
+    const channel = {
+      id: existing?.id ?? ++db.seq, provider, can_reconnect: true,
+      name: str(body.name) || username, bot_username: username,
+      status: 'connected' as const, error: null, updated_at: ago(0),
+    }
+    if (existing) Object.assign(existing, channel)
+    else db.channels.push(channel)
+    return [200, { channel }]
+  })
+}
+route('POST', '/admin/channels/:id/disconnect', 'admin', ({ db, params }) => {
+  const channel = db.channels.find((item) => item.id === Number(params[0]))
+  if (!channel) return notFound
+  channel.status = 'disconnected'
+  channel.updated_at = ago(0)
+  return [200, { channel }]
 })
 
 // Входящие
@@ -573,7 +585,7 @@ route('GET', '/conversations', 'manager', ({ db, query }) => {
     .map(({ conversation, messages, last }) => ({
       id: conversation.id,
       provider: 'telegram',
-      channel: db.channel.name ?? 'Telegram',
+      channel: 'telegram', channel_id: 1, channel_name: db.channels[0].name, channel_status: db.channels[0].status,
       name: conversation.name,
       last_message_at: last?.created_at ?? ago(0),
       unread_count: messages.filter((row) => row.direction === 'in' && !row.read).length,
@@ -585,7 +597,7 @@ route('GET', '/conversations', 'manager', ({ db, query }) => {
   return [
     200,
     {
-      conversations,
+      conversations, channels: db.channels,
       unread_total: incoming.filter((row) => !row.read).length,
       last_incoming_id: incoming.at(-1)?.id ?? null,
       incoming_total: incoming.length,
@@ -617,7 +629,7 @@ route('GET', '/conversations/:id/messages', 'manager', ({ db, params }) => {
       conversation: {
         id: conversation.id,
         provider: 'telegram',
-        channel: db.channel.name ?? 'Telegram',
+        channel: 'telegram', channel_id: 1, channel_name: db.channels[0].name, channel_status: db.channels[0].status,
         name: conversation.name,
         tags: tagRefs(db, conversation.tags),
         assignee: assignee ? { id: assignee, name: managerName(db, assignee) } : null,
@@ -1109,6 +1121,7 @@ route('GET', '/admin/reports/statistics', 'admin', ({ db, query }) => {
   type Stat = { owner: Id | null; answered: boolean; closed: boolean; response: number | null }
   const stats: Stat[] = []
   for (const conversation of db.conversations) {
+    if (query.get('channel') === 'vk') continue
     const period = messagesOf(db, conversation.id).filter((row) => {
       const at = Date.parse(row.created_at)
       return at >= start && at <= end
@@ -1264,6 +1277,10 @@ function showBanner() {
     'position:fixed;right:12px;bottom:12px;z-index:10000;max-width:340px;padding:10px 12px;' +
     'border-radius:10px;background:#1f2937;color:#f9fafb;font:12px/1.45 system-ui,sans-serif;' +
     'box-shadow:0 6px 24px rgba(0,0,0,.25)'
+  if (window.matchMedia('(max-width: 600px)').matches) {
+    box.style.position = 'static'
+    box.style.margin = '12px auto'
+  }
   const info = document.createElement('div')
   info.innerHTML =
     '<b>Демо без сервера</b> — данные в localStorage браузера.<br>' +

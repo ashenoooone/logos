@@ -1,4 +1,3 @@
-import { TELEGRAM_LABEL } from '@/common/channel-label'
 import { Container, Stack, Text, Title } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -17,12 +16,17 @@ export function HomePage() {
   return (
     <Container size="xl" py={{ base: 'xl', sm: 48 }} px="md">
       <Stack gap="xl">
-        <Stack gap="xs">
+        <Stack gap="xs" className="logos-home-head">
+          <Text className="logos-eyebrow">
+            {subject?.type === 'manager' ? 'Рабочий стол менеджера' : 'Рабочий стол администратора'}
+          </Text>
           <Title order={1} fz={{ base: 32, sm: 48 }} fw={500} lh={1.05} style={{ letterSpacing: '-0.02em' }}>
             {subject?.type === 'manager' ? `Здравствуйте, ${subject.name.split(' ')[0]}` : 'Панель администратора'}
           </Title>
           <Text c="dimmed" fz="lg">
-            {subject?.type === 'manager' ? 'Что ждёт ответа и куда перейти.' : 'Команда, канал и теги компании.'}
+            {subject?.type === 'manager'
+              ? 'Что ждёт ответа и куда перейти.'
+              : 'Команда, каналы, теги и статистика компании в одном месте.'}
           </Text>
         </Stack>
 
@@ -40,6 +44,7 @@ function AdminTiles() {
   const team = managers?.kind === 'success' ? managers.managers : null
   const pending = team?.filter((manager) => manager.status === 'pending').length ?? 0
   const ch = channel?.kind === 'success' ? channel.value : null
+  const connected = ch?.filter((item) => item.status === 'connected').length
   const tags = tagsResponse?.status === 200 ? (tagsResponse.data?.tags ?? null) : null
   const marks = tags?.reduce((sum, tag) => sum + tag.conversation_count, 0) ?? 0
 
@@ -58,11 +63,12 @@ function AdminTiles() {
         )}
       </HubTile>
 
-      <HubTile to="/channels" tone={ch?.status === 'connected' ? 'green' : 'night'} title={`Канал ${TELEGRAM_LABEL}`}>
-        <Text className="logos-hub-value-sm">{ch?.bot_username ? `@${ch.bot_username}` : 'Бот не подключён'}</Text>
+      <HubTile to="/channels" tone={connected ? 'green' : 'night'} title="Каналы">
+        <Figure value={connected} unit={ch ? `из ${ch.length} подключено` : ''} />
         {ch && (
           <Pills>
-            <span>{CHANNEL_STATUS[ch.status]}</span>
+            <span>Telegram</span>
+            <span>ВКонтакте</span>
           </Pills>
         )}
       </HubTile>
@@ -81,6 +87,13 @@ function AdminTiles() {
         <Text className="logos-hub-value-sm">Статистика менеджеров</Text>
         <Pills>
           <span>KPI и выгрузка в CSV</span>
+        </Pills>
+      </HubTile>
+
+      <HubTile to="/audit-log" tone="blue" title="Журнал действий">
+        <Text className="logos-hub-value-sm">История событий</Text>
+        <Pills>
+          <span>Входы и выгрузки</span>
         </Pills>
       </HubTile>
     </div>
@@ -122,7 +135,6 @@ function ManagerTiles() {
   )
 }
 
-const CHANNEL_STATUS = { connected: 'Подключён', error: 'Ошибка подключения', disconnected: 'Отключён' } as const
 
 /** Русское склонение по числу: 1 тег, 2 тега, 5 тегов. */
 function plural(n: number, one: string, few: string, many: string) {
@@ -134,8 +146,8 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 
 type TileProps = {
-  to: '/employees' | '/channels' | '/tag-catalog' | '/reports' | '/inbox' | '/profile'
-  tone: 'violet' | 'green' | 'orange' | 'night'
+  to: '/employees' | '/channels' | '/tag-catalog' | '/reports' | '/audit-log' | '/inbox' | '/profile'
+  tone: 'violet' | 'green' | 'orange' | 'night' | 'blue'
   title: string
   tall?: boolean
   children: ReactNode

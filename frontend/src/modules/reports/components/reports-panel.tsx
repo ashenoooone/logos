@@ -121,6 +121,7 @@ export function ReportsPanel() {
             data={[
               { value: 'all', label: 'Все каналы' },
               { value: 'telegram', label: TELEGRAM_LABEL },
+              { value: 'vk', label: 'ВКонтакте' },
             ]}
             value={filters.channel}
             onChange={(value) => update({ channel: (value ?? 'all') as ChannelFilter })}

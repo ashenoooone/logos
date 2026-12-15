@@ -1,4 +1,4 @@
-import { TELEGRAM_LABEL, channelLabel } from '@/common/channel-label'
+import { channelLabel } from '@/common/channel-label'
 import {
   ActionIcon,
   Alert,
@@ -304,11 +304,12 @@ export function InboxPanel() {
 
   const byId = new Map((value?.conversations ?? []).map((item) => [item.id, item]))
   const ids = currentSnapshot?.ids ?? (value ? arrange(value.conversations, sort, filters) : [])
-  const pinned = (value?.conversations ?? []).filter((item) => item.pinned_at !== null).sort(byPinTime)
+  const allPins = (value?.conversations ?? []).filter((item) => item.pinned_at !== null)
+  const pinned = allPins.filter((item) => ids.includes(item.id)).sort(byPinTime)
   const rows = ids
     .map((id) => byId.get(id))
     .filter((item): item is ConversationSummary => item !== undefined && item.pinned_at === null)
-  const pinLimitReached = pinned.length >= PIN_LIMIT
+  const pinLimitReached = allPins.length >= PIN_LIMIT
   const tags = allTags.data?.status === 200 ? (allTags.data.data.tags ?? []) : []
   const active = (Object.keys(FILTER_LABELS) as (keyof Filters)[]).filter((key) => filters[key].length > 0)
 
@@ -330,6 +331,7 @@ export function InboxPanel() {
           mb="sm"
         />
         <InboxToolbar
+          channels={value?.channels ?? []}
           sort={sort}
           onSort={changeSort}
           filters={filters}
@@ -452,15 +454,27 @@ export function InboxPanel() {
             display={{ base: selectedId === null ? 'none' : 'flex', sm: 'flex' }}
           >
             {selectedId === null ? (
-              <Text c="dimmed" m="auto" p="md">
-                Выберите диалог
-              </Text>
+              <div className="logos-inbox-empty">
+                <span className="logos-inbox-empty-icon" aria-hidden="true">
+                  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z" />
+                    <path d="M8.5 11h7M8.5 14.5h4.5" />
+                  </svg>
+                </span>
+                <Text fw={600} fz="lg">
+                  Выберите диалог
+                </Text>
+                <Text c="dimmed" size="sm" maw={320}>
+                  Откройте переписку слева, чтобы ответить клиенту, добавить заметку или передать
+                  обращение коллеге.
+                </Text>
+              </div>
             ) : (
               <ThreadView
                 key={selectedId}
                 id={selectedId}
                 pinnedAt={byId.get(selectedId)?.pinned_at ?? null}
-                pinCount={pinned.length}
+                pinCount={allPins.length}
                 onTogglePin={() => {
                   const item = byId.get(selectedId)
                   if (item) {
@@ -566,13 +580,14 @@ function ConversationRow({
                   {item.name}
                 </Text>
                 <Badge size="xs" variant="outline" color="gray">
-                  {TELEGRAM_LABEL}
+                  {channelLabel(item.provider)}
                 </Badge>
               </Group>
               <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
                 {formatTime(item.last_message_at)}
               </Text>
             </Group>
+            {item.channel_name && <Text size="xs" c="dimmed" truncate title={item.channel_name}>{item.channel_name}</Text>}
             <Group justify="space-between" wrap="nowrap" gap="xs">
               <Text size="sm" c="dimmed" truncate>
                 {preview(item.last_message)}
@@ -789,12 +804,12 @@ function ThreadView({
           <Avatar radius="xl" color="initials" name={thread.conversation.name}>
             {initials(thread.conversation.name)}
           </Avatar>
-          <Text fw={600} truncate>
-            {thread.conversation.name}
-          </Text>
-          <Badge variant="outline" color="gray" size="sm">
-            {channelLabel(thread.conversation.channel)}
-          </Badge>
+          <Box style={{ minWidth: 0, flex: 1 }}>
+            <Text fw={600} truncate>{thread.conversation.name}</Text>
+            <Text size="xs" c="dimmed" truncate title={thread.conversation.channel_name ?? undefined}>
+              {channelLabel(thread.conversation.provider, thread.conversation.channel_name)}
+            </Text>
+          </Box>
           {thread.conversation.assignee && (
             <Text size="xs" c="dimmed" truncate visibleFrom="sm">
               ответственный: {thread.conversation.assignee.name}
@@ -916,8 +931,12 @@ function ThreadView({
               {notice}
             </Alert>
           )}
+          {!appeal && thread.conversation.channel_status !== 'connected' && (
+            <Alert color="yellow">Канал отключён или недоступен. Ответы не будут доставлены.</Alert>
+          )}
           {!appeal && (
             <Composer
+              destination={channelLabel(thread.conversation.provider, thread.conversation.channel_name)}
               conversationName={thread.conversation.name}
               onSend={async (text, file) => {
                 setNotice(null)
@@ -1102,9 +1121,11 @@ function MessageBubble({ message, onRetry }: { message: Message; onRetry: () => 
 }
 
 function Composer({
+  destination,
   conversationName,
   onSend,
 }: {
+  destination: string
   conversationName: string
   onSend: (text: string, file: File | null) => Promise<boolean>
 }) {
@@ -1151,7 +1172,7 @@ function Composer({
         <Group gap="sm" wrap="nowrap" align="flex-end">
           <Textarea
             aria-label="Ответ"
-            placeholder={`Ответ… (уйдёт в ${TELEGRAM_LABEL})`}
+            placeholder={`Ответ… (уйдёт в ${destination})`}
             autosize
             minRows={1}
             maxRows={6}

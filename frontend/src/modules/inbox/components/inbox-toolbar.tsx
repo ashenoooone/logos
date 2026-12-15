@@ -1,10 +1,10 @@
-import { TELEGRAM_LABEL } from '@/common/channel-label'
+import { channelLabel } from '@/common/channel-label'
 import { Anchor, Badge, Chip, CloseButton, Group, Stack, Text, Title } from '@mantine/core'
 import type { ReactNode } from 'react'
 
 import type { Tag } from '@/modules/tags'
 
-import type { Filters, SavedFilter, Sort } from '../api/inbox'
+import type { ConversationList, Filters, SavedFilter, Sort } from '../api/inbox'
 
 const SORTS: { value: Sort; label: string }[] = [
   { value: 'newest', label: 'Новые сверху' },
@@ -12,7 +12,7 @@ const SORTS: { value: Sort; label: string }[] = [
   { value: 'unread', label: 'Непрочитанные сверху' },
 ]
 
-const CHANNELS = [{ value: 'telegram', label: TELEGRAM_LABEL }]
+const PROVIDERS = ['telegram', 'vk']
 
 const STATUSES = [
   { value: 'unread', label: 'Есть непрочитанные' },
@@ -33,6 +33,7 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
  * число найденных. Пустой выбор в группе фильтра значит «любой».
  */
 export function InboxToolbar({
+  channels,
   sort,
   onSort,
   filters,
@@ -44,6 +45,7 @@ export function InboxToolbar({
   onSaveCurrent,
   onDeleteSaved,
 }: {
+  channels: ConversationList['channels']
   sort: Sort
   onSort: (sort: Sort) => void
   filters: Filters
@@ -80,9 +82,12 @@ export function InboxToolbar({
           value={filters.channel}
           onChange={(value) => onFilters({ ...filters, channel: value as Filters['channel'] })}
         >
-          {CHANNELS.map((item) => (
-            <Chip key={item.value} value={item.value}>
-              {item.label}
+          {PROVIDERS.map((provider) => (
+            <Chip key={provider} value={provider}>{channelLabel(provider)}</Chip>
+          ))}
+          {channels.map((item) => (
+            <Chip key={item.id} value={`channel:${item.id}`}>
+              {channelLabel(item.provider, item.name)}
             </Chip>
           ))}
         </Chip.Group>

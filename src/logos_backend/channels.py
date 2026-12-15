@@ -1,11 +1,4 @@
-"""Канал Telegram: подключение бота по токену, отключение и фоновый long polling.
-
-Опрос передаёт полученные сообщения в ``inbox`` (#6).
-
-Решения ADR-0007: один бот на установку, ``getUpdates`` вместо webhook, токен
-хранится открытым текстом и наружу не отдаётся. При (пере)подключении
-накопленные обновления сбрасываются: принимаются только новые сообщения.
-"""
+"""Подключение и независимый опрос каналов Telegram и ВК."""
 
 from __future__ import annotations
 
@@ -23,7 +16,7 @@ from urllib.request import Request, urlopen
 from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert
 
-from logos_backend import clock
+from logos_backend import clock, vk
 from logos_backend.db import _create_engine, channels, immediate_transaction
 
 logger = logging.getLogger(__name__)
@@ -55,7 +48,7 @@ class TelegramConflictError(Exception):
     """Обновления бота уже забирает другое приложение (HTTP 409)."""
 
 
-class TelegramUnavailableError(Exception):
+class BotUnavailableError(Exception):
     """Bot API недоступен или ответил неожиданно."""
 
 
@@ -69,6 +62,9 @@ class ChannelNotFoundError(Exception):
 
 @dataclass(frozen=True)
 class Channel:
+    id: int
+    provider: str
+    can_reconnect: bool
     name: str
     bot_username: str
     status: str
@@ -125,13 +121,13 @@ def _call(
         if exc.code == 409:
             raise TelegramConflictError from None
         logger.warning("Telegram Bot API %s: HTTP %s", method, exc.code)
-        raise TelegramUnavailableError from None
+        raise BotUnavailableError from None
     except (URLError, OSError, ValueError) as exc:
         # str(URLError) не содержит URL, токен в лог не попадает.
         logger.warning("Telegram Bot API %s: %s", method, exc)
-        raise TelegramUnavailableError from None
+        raise BotUnavailableError from None
     if not isinstance(body, dict) or body.get("ok") is not True:
-        raise TelegramUnavailableError
+        raise BotUnavailableError
     return body.get("result")
 
 
@@ -139,7 +135,7 @@ def download_file(token: str, file_id: str, max_bytes: int) -> bytes | None:
     """Скачивает файл через ``getFile``; ``None``, если он больше ``max_bytes``."""
     info = _call(token, "getFile", {"file_id": file_id}, REQUEST_TIMEOUT_SECONDS)
     if not isinstance(info, dict) or not isinstance(info.get("file_path"), str):
-        raise TelegramUnavailableError
+        raise BotUnavailableError
     if int(info.get("file_size") or 0) > max_bytes:
         return None
     try:
@@ -150,7 +146,7 @@ def download_file(token: str, file_id: str, max_bytes: int) -> bytes | None:
             content: bytes = response.read(max_bytes + 1)
     except (URLError, OSError, ValueError) as exc:
         logger.warning("Telegram file download: %s", exc)
-        raise TelegramUnavailableError from None
+        raise BotUnavailableError from None
     return None if len(content) > max_bytes else content
 
 
@@ -158,12 +154,15 @@ def check_token(token: str) -> str:
     """Проверяет токен через ``getMe`` и возвращает имя бота без ``@``."""
     result = _call(token.strip(), "getMe", {}, REQUEST_TIMEOUT_SECONDS)
     if not isinstance(result, dict) or not isinstance(result.get("username"), str):
-        raise TelegramUnavailableError
+        raise BotUnavailableError
     return str(result["username"])
 
 
 def _row_to_channel(row: Any) -> Channel:
     return Channel(
+        id=row["id"],
+        provider=row["provider"],
+        can_reconnect=row["external_id"] is not None,
         name=str(row["name"]),
         bot_username=str(row["bot_username"]),
         status=str(row["status"]),
@@ -172,162 +171,193 @@ def _row_to_channel(row: Any) -> Channel:
     )
 
 
-def get_channel() -> Channel | None:
+def list_channels() -> list[Channel]:
     engine = _create_engine()
     try:
         with engine.connect() as connection:
-            row = connection.execute(select(channels)).mappings().first()
+            rows = connection.execute(select(channels).order_by(channels.c.id)).mappings()
+            return [_row_to_channel(row) for row in rows]
     finally:
         engine.dispose()
-    return None if row is None else _row_to_channel(row)
 
 
-def current_token() -> str | None:
-    """Токен подключённого канала; ``None``, если отправлять некуда."""
-    engine = _create_engine()
-    try:
-        with engine.connect() as connection:
-            row = connection.execute(select(channels.c.status, channels.c.token)).first()
-    finally:
-        engine.dispose()
-    if row is None or row.status != CONNECTED or not row.token:
-        return None
-    return str(row.token)
+class WrongChannelError(Exception):
+    """Токен принадлежит другому каналу."""
 
 
-def _current_status() -> str | None:
-    channel = get_channel()
-    return None if channel is None else channel.status
+_connect_lock = threading.Lock()
 
 
-def connect(token: str, name: str, now: int | None = None) -> Channel:
-    """Подключает бота; при ошибке токена канал не меняется."""
-    if _current_status() == CONNECTED:
-        raise AlreadyConnectedError
+def connect(
+    token: str, name: str, provider: str = "telegram", channel_id: int | None = None
+) -> Channel:
     token = token.strip()
-    username = check_token(token)
-    # Webhook мешает getUpdates; drop_pending_updates сбрасывает накопленное.
-    _call(token, "deleteWebhook", {"drop_pending_updates": "true"}, REQUEST_TIMEOUT_SECONDS)
+    if provider == "vk":
+        external_id, username, offset = vk.check_token(token)
+    else:
+        username = check_token(token)
+        external_id = int(token.split(":")[0])
+        if not 0 < external_id < 2**63:
+            raise InvalidTokenError
+        offset = 0
 
-    timestamp = clock.now_seconds() if now is None else now
-    values = {
-        "name": name.strip() or DEFAULT_NAME,
-        "bot_username": username,
-        "token": token,
-        "status": CONNECTED,
-        "error": None,
-        "update_offset": 0,
-        "connected_at": timestamp,
-        "updated_at": timestamp,
-    }
+    engine = _create_engine()
+    try:
+        with _connect_lock:
+            with engine.connect() as connection:
+                existing = (
+                    connection.execute(
+                        select(channels).where(
+                            channels.c.provider == provider, channels.c.external_id == external_id
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+            if channel_id is not None and (not existing or existing["id"] != channel_id):
+                raise WrongChannelError
+            if existing and existing["status"] == CONNECTED:
+                raise AlreadyConnectedError
+            if provider == "telegram":
+                _call(
+                    token,
+                    "deleteWebhook",
+                    {"drop_pending_updates": "true"},
+                    REQUEST_TIMEOUT_SECONDS,
+                )
+            now = clock.now_seconds()
+            values = dict(
+                name=name.strip() or username,
+                bot_username=username,
+                token=token,
+                status=CONNECTED,
+                error=None,
+                update_offset=offset,
+                connected_at=max(now, existing["connected_at"] + 1) if existing else now,
+                updated_at=now,
+            )
+            with engine.begin() as connection:
+                row = (
+                    connection.execute(
+                        insert(channels)
+                        .values(provider=provider, external_id=external_id, **values)
+                        .on_conflict_do_update(
+                            index_elements=[channels.c.provider, channels.c.external_id],
+                            set_=values,
+                        )
+                        .returning(*channels.c)
+                    )
+                    .mappings()
+                    .one()
+                )
+                return _row_to_channel(row)
+    finally:
+        engine.dispose()
+
+
+def disconnect(channel_id: int | None) -> Channel:
     engine = _create_engine()
     try:
         with immediate_transaction(engine) as connection:
-            status = connection.execute(select(channels.c.status)).scalar()
-            if status == CONNECTED:
-                raise AlreadyConnectedError
-            connection.execute(
-                insert(channels)
-                .values(id=1, **values)
-                .on_conflict_do_update(index_elements=[channels.c.id], set_=values)
-            )
-            row = connection.execute(select(channels)).mappings().one()
-    finally:
-        engine.dispose()
-    return _row_to_channel(row)
-
-
-def disconnect(now: int | None = None) -> Channel:
-    """Отключает канал: токен стирается, строка канала остаётся."""
-    timestamp = clock.now_seconds() if now is None else now
-    engine = _create_engine()
-    try:
-        with engine.begin() as connection:
+            if channel_id is None:
+                ids = (
+                    connection.execute(
+                        select(channels.c.id).where(channels.c.provider == "telegram")
+                    )
+                    .scalars()
+                    .all()
+                )
+                if len(ids) != 1:
+                    raise ChannelNotFoundError
+                channel_id = ids[0]
             row = (
                 connection.execute(
                     update(channels)
-                    .where(channels.c.id == 1)
-                    .values(status=DISCONNECTED, token=None, error=None, updated_at=timestamp)
+                    .where(channels.c.id == channel_id)
+                    .values(
+                        status=DISCONNECTED, token=None, error=None, updated_at=clock.now_seconds()
+                    )
                     .returning(*channels.c)
                 )
                 .mappings()
                 .first()
             )
+            if row is None:
+                raise ChannelNotFoundError
+            return _row_to_channel(row)
     finally:
         engine.dispose()
-    if row is None:
-        raise ChannelNotFoundError
-    return _row_to_channel(row)
 
 
-def _save_poll_result(connected_at: int, values: dict[str, Any]) -> None:
-    """Пишет результат опроса, только если канал не переподключали и не отключали."""
+def poll_once(channel_id: int = 1) -> bool:
+    from logos_backend import inbox
+
     engine = _create_engine()
     try:
+        active = select(channels).where(channels.c.id == channel_id, channels.c.status == CONNECTED)
+        with engine.connect() as connection:
+            row = connection.execute(active).mappings().first()
+        if not row or not row["token"]:
+            return False
+        token, offset = row["token"], row["update_offset"]
+        values: dict[str, Any]
+        try:
+            if row["provider"] == "vk":
+                updates, offset = vk.poll(token, row["external_id"], offset)
+            else:
+                updates = _call(
+                    token,
+                    "getUpdates",
+                    {"offset": offset, "timeout": POLL_TIMEOUT_SECONDS},
+                    POLL_TIMEOUT_SECONDS + REQUEST_TIMEOUT_SECONDS,
+                )
+                if updates:
+                    offset = max(item["update_id"] for item in updates) + 1
+            for item in updates:
+                inbox.store_update(row, item)
+            if offset == row["update_offset"]:
+                return True
+            values = {"update_offset": offset}
+        except (InvalidTokenError, TelegramConflictError) as exc:
+            code = ERROR_TOKEN_INVALID if isinstance(exc, InvalidTokenError) else ERROR_CONFLICT
+            values = {"status": ERROR, "error": code, "updated_at": clock.now_seconds()}
         with engine.begin() as connection:
             connection.execute(
                 update(channels)
                 .where(
-                    channels.c.id == 1,
+                    channels.c.id == channel_id,
                     channels.c.status == CONNECTED,
-                    channels.c.connected_at == connected_at,
+                    channels.c.connected_at == row["connected_at"],
                 )
                 .values(**values)
             )
-    finally:
-        engine.dispose()
-
-
-def poll_once() -> bool:
-    """Один вызов ``getUpdates``. Возвращает ``False``, если опрашивать нечего."""
-    engine = _create_engine()
-    try:
-        with engine.connect() as connection:
-            row = connection.execute(select(channels)).mappings().first()
-    finally:
-        engine.dispose()
-    if row is None or row["status"] != CONNECTED or not row["token"]:
-        return False
-
-    connected_at = int(row["connected_at"])
-    try:
-        updates = _call(
-            str(row["token"]),
-            "getUpdates",
-            {"offset": int(row["update_offset"]), "timeout": POLL_TIMEOUT_SECONDS},
-            POLL_TIMEOUT_SECONDS + REQUEST_TIMEOUT_SECONDS,
-        )
-    except (InvalidTokenError, TelegramConflictError) as exc:
-        code = ERROR_TOKEN_INVALID if isinstance(exc, InvalidTokenError) else ERROR_CONFLICT
-        _save_poll_result(
-            connected_at, {"status": ERROR, "error": code, "updated_at": clock.now_seconds()}
-        )
         return True
+    finally:
+        engine.dispose()
 
-    from logos_backend import inbox  # inbox импортирует channels: цикл на уровне модуля
 
-    items = [item for item in updates or [] if isinstance(item, dict)]
-    for item in items:
-        # Сохраняем до сдвига offset: при сбое обновление придёт снова, дубль
-        # отсечёт уникальность пары диалог + message_id (ADR-0007).
-        inbox.store_update(str(row["token"]), item)
-    if items:
-        _save_poll_result(connected_at, {"update_offset": max(i["update_id"] for i in items) + 1})
-    return True
+def _poll_channel(stop: threading.Event, channel_id: int) -> None:
+    while not stop.is_set():
+        try:
+            if not poll_once(channel_id):
+                return
+        except Exception:
+            logger.warning("Polling failed for channel %s, retrying", channel_id)
+            stop.wait(RETRY_SECONDS)
 
 
 def run_poller(stop: threading.Event) -> None:
-    """Фоновый цикл опроса; рассчитан на один воркер Uvicorn (ADR-0007)."""
+    workers: dict[int, threading.Thread] = {}
     while not stop.is_set():
         try:
-            active = poll_once()
-        except TelegramUnavailableError:
-            logger.warning("Telegram Bot API is unavailable, retrying")
-            stop.wait(RETRY_SECONDS)
-            continue
+            workers = {key: worker for key, worker in workers.items() if worker.is_alive()}
+            for channel in list_channels():
+                if channel.status == CONNECTED and channel.id not in workers:
+                    worker = threading.Thread(
+                        target=_poll_channel, args=(stop, channel.id), daemon=True
+                    )
+                    worker.start()
+                    workers[channel.id] = worker
         except Exception:
-            logger.exception("Telegram polling failed")
-            stop.wait(RETRY_SECONDS)
-            continue
-        if not active:
-            stop.wait(IDLE_SECONDS)
+            logger.warning("Could not start channel polling")
+        stop.wait(IDLE_SECONDS)

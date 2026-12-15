@@ -30,7 +30,7 @@ def statistics(
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
     manager_id: int | None = None,
-    channel: Literal["all", "telegram"] = "all",
+    channel: Literal["all", "telegram", "vk"] = "all",
 ) -> JSONResponse:
     try:
         report = reports.build_report(date_from, date_to, manager_id, channel)

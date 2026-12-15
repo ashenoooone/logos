@@ -39,7 +39,9 @@ class CommentBody(BaseModel):
 class Filters(BaseModel):
     """Значения внутри фильтра — ИЛИ, разные фильтры — И (ADR-0007)."""
 
-    channel: list[Literal["telegram"]] = Field(default=[], max_length=10)
+    channel: list[Annotated[str, Field(pattern=r"^(telegram|vk|channel:[1-9][0-9]*)$")]] = Field(
+        default=[], max_length=100
+    )
     tag: list[int] = Field(default=[], max_length=100)
     status: list[Literal["unread", "read"]] = Field(default=[], max_length=2)
 
@@ -79,17 +81,13 @@ def list_colleagues(subject: Manager) -> JSONResponse:
     return _json({"managers": transfers.colleagues(subject.id)})
 
 
-@router.post(
-    "/conversations/{conversation_id}/transfer", dependencies=[Depends(require_csrf)]
-)
+@router.post("/conversations/{conversation_id}/transfer", dependencies=[Depends(require_csrf)])
 def transfer_conversation(
     conversation_id: int, payload: TransferBody, subject: Manager
 ) -> JSONResponse:
     """Передаёт обращение коллеге; комментарий обязателен."""
     try:
-        transfers.transfer(
-            conversation_id, subject.id, payload.to_manager_id, payload.comment
-        )
+        transfers.transfer(conversation_id, subject.id, payload.to_manager_id, payload.comment)
     except transfers.ConversationNotFoundError:
         return _not_found()
     except transfers.InvalidCommentError:
@@ -129,6 +127,7 @@ def _resolve_transfer(conversation_id: int, manager_id: int, *, accept: bool) ->
         return _json({"detail": "Transfer was already resolved"}, status_code=409)
     return _json({"status": "ok"})
 
+
 @router.get("/conversations/preferences")
 def get_preferences(subject: Manager) -> JSONResponse:
     return _json(inbox.get_preferences(subject.id))
@@ -149,9 +148,7 @@ def save_filter(payload: SavedFilterBody, subject: Manager) -> JSONResponse:
     return _json(inbox.get_preferences(subject.id))
 
 
-@router.delete(
-    "/conversations/saved-filters/{filter_id}", dependencies=[Depends(require_csrf)]
-)
+@router.delete("/conversations/saved-filters/{filter_id}", dependencies=[Depends(require_csrf)])
 def delete_filter(filter_id: int, subject: Manager) -> JSONResponse:
     inbox.delete_filter(subject.id, filter_id)
     return _json(inbox.get_preferences(subject.id))
@@ -190,9 +187,7 @@ def pin(conversation_id: int, subject: Manager) -> JSONResponse:
     except inbox.ConversationNotFoundError:
         return _not_found()
     except inbox.PinLimitError:
-        return _json(
-            {"detail": "Pin limit reached", "limit": inbox.PIN_LIMIT}, status_code=409
-        )
+        return _json({"detail": "Pin limit reached", "limit": inbox.PIN_LIMIT}, status_code=409)
 
 
 @router.delete("/conversations/{conversation_id}/pin", dependencies=[Depends(require_csrf)])

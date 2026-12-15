@@ -30,7 +30,9 @@ export interface Message {
 
 export interface ConversationSummary {
   id: number
-  provider: 'telegram'
+  provider: 'telegram' | 'vk'
+  channel_id: number | null
+  channel_name: string | null
   name: string
   last_message_at: string
   unread_count: number
@@ -40,6 +42,7 @@ export interface ConversationSummary {
 }
 
 export interface ConversationList {
+  channels: { id: number; provider: string; name: string }[]
   conversations: ConversationSummary[]
   unread_total: number
   last_incoming_id: number | null
@@ -49,7 +52,9 @@ export interface ConversationList {
 export interface Thread {
   conversation: {
     id: number
-    provider: 'telegram'
+    provider: 'telegram' | 'vk'
+    channel_name: string | null
+    channel_status: string | null
     channel: string
     name: string
     tags: TagRef[]
@@ -79,6 +84,7 @@ export interface Transfer {
 
 // #13: обращение — всплеск переписки клиента; история общая по всем каналам.
 export interface ClientAppeal {
+  channel_name: string | null
   id: string
   conversation_id: number
   channel: string
@@ -311,7 +317,7 @@ export async function addComment(id: number, text: string): Promise<Result<Inter
 export type Sort = 'newest' | 'oldest' | 'unread'
 
 export interface Filters {
-  channel: 'telegram'[]
+  channel: string[]
   tag: number[]
   status: ('unread' | 'read')[]
 }
@@ -346,7 +352,7 @@ export function arrange(items: ConversationSummary[], sort: Sort, filters: Filte
   return items
     .filter(
       (item) =>
-        (filters.channel.length === 0 || filters.channel.includes(item.provider)) &&
+        (filters.channel.length === 0 || filters.channel.includes(item.provider) || filters.channel.includes(`channel:${item.channel_id}`)) &&
         (filters.tag.length === 0 || item.tags.some((tag) => filters.tag.includes(tag.id))) &&
         (filters.status.length === 0 || filters.status.includes(item.unread_count > 0 ? 'unread' : 'read')),
     )

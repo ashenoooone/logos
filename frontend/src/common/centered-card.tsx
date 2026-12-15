@@ -1,9 +1,8 @@
-import { Container, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import type { ReactNode } from 'react'
 
 /**
- * Экран входа и приглашения: крупный заголовок слева, форма на
- * серой плашке справа; на телефоне — друг под другом.
+ * Экран входа и приглашения: тёмный брендовый блок слева, форма на светлом
+ * фоне справа; на телефоне — друг под другом.
  */
 export function CenteredCard({
   title,
@@ -15,25 +14,27 @@ export function CenteredCard({
   children: ReactNode
 }) {
   return (
-    <Container size={960} py={{ base: 32, sm: 96 }} px="md">
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={{ base: 'lg', sm: 64 }}>
-        <Stack gap="md">
-          <Text fw={700} fz="lg">
-            Logos
-          </Text>
-          <Title order={1} fz={{ base: 32, sm: 44 }} lh={1.05} style={{ letterSpacing: '-0.02em' }}>
-            {title}
-          </Title>
-          {description && (
-            <Text c="dimmed" lh={1.5} maw={380}>
-              {description}
-            </Text>
-          )}
-        </Stack>
-        <Paper bg="gray.0" p={{ base: 'lg', sm: 'xl' }}>
-          {children}
-        </Paper>
-      </SimpleGrid>
-    </Container>
+    <div className="logos-auth">
+      <section className="logos-auth-hero">
+        <div className="logos-auth-brand">
+          <span className="logos-brand-mark" aria-hidden="true" />
+          Logos
+        </div>
+        <div className="logos-auth-hero-body">
+          <p className="logos-auth-kicker">Единое окно для общения с клиентами</p>
+          <h1 className="logos-auth-title">{title}</h1>
+          {description && <p className="logos-auth-description">{description}</p>}
+          <ul className="logos-auth-points">
+            <li>Сообщения из мессенджеров в одном рабочем окне</li>
+            <li>Ответы команды, заметки и история обращений</li>
+            <li>Понятная статистика и контроль скорости ответа</li>
+          </ul>
+        </div>
+        <p className="logos-auth-foot">Logos · рабочее место менеджера</p>
+      </section>
+      <main className="logos-auth-panel">
+        <div className="logos-auth-card">{children}</div>
+      </main>
+    </div>
   )
 }

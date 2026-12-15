@@ -1,4 +1,4 @@
-"""«Входящие» (#6): приём сообщений Telegram, диалоги, прочитанность, ответы.
+"""«Входящие» (#6): приём сообщений Telegram и ВК, диалоги, прочитанность, ответы.
 
 Решения ADR-0007: только личные чаты с ботом; текст, фото и документы, прочие
 типы — «неподдерживаемое сообщение»; прочитанность общая на компанию;
@@ -21,7 +21,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import Connection, RowMapping
 from sqlalchemy.exc import IntegrityError
 
-from logos_backend import channels, clock, tags, transfers
+from logos_backend import channels, clock, tags, transfers, vk
 from logos_backend.config import get_database_path
 from logos_backend.db import (
     _create_engine,
@@ -33,6 +33,7 @@ from logos_backend.db import (
     pinned_conversations,
     saved_filters,
 )
+from logos_backend.db import channels as channel_table
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,9 @@ OUT = "out"
 SENDING = "sending"
 DELIVERED = "delivered"
 FAILED = "failed"
-DEFAULT_CHANNEL = "telegram"
+CHANNEL_NAME = (channel_table.c.name + " (@" + channel_table.c.bot_username + ")").label(
+    "channel_name"
+)
 
 SORTS = ("newest", "oldest", "unread")  # ADR-0007; по умолчанию newest
 PIN_LIMIT = 5  # #12: не больше пяти закреплённых диалогов у менеджера
@@ -56,7 +59,6 @@ PIN_LIMIT = 5  # #12: не больше пяти закреплённых диа
 APPEAL_GAP_SECONDS = 24 * 60 * 60
 TOPIC_MAX_LENGTH = 80
 CLOSED = "closed"
-
 
 
 class ConversationNotFoundError(Exception):
@@ -116,7 +118,7 @@ def _parse(message: dict[str, Any]) -> tuple[str, str | None, str | None, int | 
     return "unsupported", None, None, None
 
 
-def _known(chat_id: int, message_id: int) -> bool:
+def _known(channel_id: int, chat_id: int, message_id: int) -> bool:
     engine = _create_engine()
     try:
         with engine.connect() as connection:
@@ -125,6 +127,7 @@ def _known(chat_id: int, message_id: int) -> bool:
                     select(messages.c.id)
                     .join(conversations, conversations.c.id == messages.c.conversation_id)
                     .where(
+                        conversations.c.channel_id == channel_id,
                         conversations.c.chat_id == chat_id,
                         messages.c.direction == IN,
                         messages.c.telegram_message_id == message_id,
@@ -138,8 +141,9 @@ def _known(chat_id: int, message_id: int) -> bool:
 
 def _touch_conversation(
     connection: Connection,
+    channel: RowMapping,
     chat_id: int,
-    name: str | None,
+    name: str,
     at: int,
     *,
     update_last_message: bool = True,
@@ -149,25 +153,21 @@ def _touch_conversation(
     values: dict[str, Any] = {
         "chat_id": chat_id,
         "name": name or "",
-        "channel": DEFAULT_CHANNEL,
+        "channel": channel["provider"],
+        "channel_id": channel["id"],
         "client_key": key,
         "created_at": at,
     }
-    changes: dict[str, Any] = {}
+    changes: dict[str, Any] = {"name": name, "client_key": key}
     if update_last_message:
         changes["last_message_at"] = func.max(conversations.c.last_message_at, at)
-    if name:
-        changes["name"] = name
-        changes["client_key"] = key
-    statement = insert(conversations).values(**values, last_message_at=at)
-    if changes:
-        statement = statement.on_conflict_do_update(
-            index_elements=[conversations.c.chat_id], set_=changes
+    statement = (
+        insert(conversations)
+        .values(**values, last_message_at=at)
+        .on_conflict_do_update(
+            index_elements=[conversations.c.channel_id, conversations.c.chat_id], set_=changes
         )
-    else:
-        statement = statement.on_conflict_do_update(
-            index_elements=[conversations.c.chat_id], set_={"name": name or conversations.c.name}
-        )
+    )
     return int(connection.execute(statement.returning(conversations.c.id)).scalar_one())
 
 
@@ -187,8 +187,8 @@ def _is_start_command(text: str) -> bool:
     )
 
 
-def store_update(token: str, update_: dict[str, Any]) -> None:
-    """Сохраняет входящее сообщение из обновления ``getUpdates``; прочее игнорирует."""
+def store_update(channel: RowMapping, update_: dict[str, Any]) -> None:
+    """Сохраняет входящее сообщение канала; прочее игнорирует."""
     message = update_.get("message")
     if not isinstance(message, dict):
         return
@@ -196,16 +196,20 @@ def store_update(token: str, update_: dict[str, Any]) -> None:
     if not isinstance(chat, dict) or chat.get("type") != "private":
         return
     chat_id, message_id = int(chat["id"]), int(message["message_id"])
-    if _known(chat_id, message_id):
+    if _known(channel["id"], chat_id, message_id):
         return
 
     kind, file_id, file_name, file_size = _parse(message)
     file_path = None
     if file_id is not None:
         try:
-            content = channels.download_file(token, file_id, MAX_FILE_BYTES)
-        except (channels.TelegramUnavailableError, channels.InvalidTokenError):
-            logger.warning("Could not download a Telegram attachment")
+            content = (
+                vk.download_file(file_id, MAX_FILE_BYTES)
+                if channel["provider"] == "vk"
+                else channels.download_file(channel["token"], file_id, MAX_FILE_BYTES)
+            )
+        except (channels.BotUnavailableError, channels.InvalidTokenError):
+            logger.warning("Could not download an attachment")
             content = None
         if content is not None:
             file_path = _save_file(content)
@@ -213,20 +217,30 @@ def store_update(token: str, update_: dict[str, Any]) -> None:
 
     at = int(message.get("date") or clock.now_seconds())
     text = message.get("text") if kind == "text" else message.get("caption")
-    if kind == "text" and isinstance(text, str) and _is_start_command(text):
-        engine = _create_engine()
-        try:
-            with immediate_transaction(engine) as connection:
-                _touch_conversation(
-                    connection, chat_id, _client_name(chat), at, update_last_message=False
-                )
-        finally:
-            engine.dispose()
-        return
+    start = (
+        channel["provider"] == "telegram"
+        and kind == "text"
+        and isinstance(text, str)
+        and _is_start_command(text)
+    )
     engine = _create_engine()
     try:
         with immediate_transaction(engine) as connection:
-            conversation_id = _touch_conversation(connection, chat_id, _client_name(chat), at)
+            if not connection.scalar(
+                select(channel_table.c.id).where(
+                    channel_table.c.id == channel["id"],
+                    channel_table.c.status == channels.CONNECTED,
+                    channel_table.c.connected_at == channel["connected_at"],
+                )
+            ):
+                if file_path:
+                    (attachments_dir() / file_path).unlink(missing_ok=True)
+                return
+            conversation_id = _touch_conversation(
+                connection, channel, chat_id, _client_name(chat), at, update_last_message=not start
+            )
+            if start:
+                return
             connection.execute(
                 insert(messages).values(
                     conversation_id=conversation_id,
@@ -305,13 +319,18 @@ def list_conversations(manager_id: int, query: str | None = None) -> dict[str, o
         select(
             conversations.c.id.label("conversation_id"),
             conversations.c.name,
+            conversations.c.channel,
+            conversations.c.channel_id,
+            CHANNEL_NAME,
             conversations.c.last_message_at,
             unread.label("unread_count"),
             pinned_at.label("pinned_at"),
             *[column for column in messages.c if column.name != "conversation_id"],
             managers.c.name.label("manager_name"),
         )
-        .select_from(conversations.outerjoin(messages, messages.c.id == last_id))
+        .select_from(
+            conversations.outerjoin(channel_table).outerjoin(messages, messages.c.id == last_id)
+        )
         .outerjoin(managers, messages.c.manager_id == managers.c.id)
         .order_by(conversations.c.last_message_at.desc(), conversations.c.id.desc())
     )
@@ -347,12 +366,29 @@ def list_conversations(manager_id: int, query: str | None = None) -> dict[str, o
                 )
             ).scalar_one()
             tag_map = tags.conversation_tag_map(connection)
+            options = [
+                {
+                    "id": item.id,
+                    "provider": item.provider,
+                    "name": f"{item.name} (@{item.bot_username})",
+                }
+                for item in connection.execute(
+                    select(
+                        channel_table.c.id,
+                        channel_table.c.provider,
+                        channel_table.c.name,
+                        channel_table.c.bot_username,
+                    )
+                )
+            ]
     finally:
         engine.dispose()
     items = [
         {
             "id": row["conversation_id"],
-            "provider": "telegram",
+            "provider": row["channel"],
+            "channel_id": row["channel_id"],
+            "channel_name": row["channel_name"],
             "name": row["name"],
             "last_message_at": _iso(int(row["last_message_at"])),
             "unread_count": int(row["unread_count"]),
@@ -368,11 +404,11 @@ def list_conversations(manager_id: int, query: str | None = None) -> dict[str, o
     ]
     return {
         "conversations": items,
+        "channels": options,
         "unread_total": int(unread_total),
         "last_incoming_id": last_incoming_id,
         "incoming_total": int(incoming_total),
     }
-
 
 
 def get_conversation(conversation_id: int) -> dict[str, object]:
@@ -382,7 +418,11 @@ def get_conversation(conversation_id: int) -> dict[str, object]:
         with engine.connect() as connection:
             conversation = (
                 connection.execute(
-                    select(conversations).where(conversations.c.id == conversation_id)
+                    select(
+                        conversations, CHANNEL_NAME, channel_table.c.status.label("channel_status")
+                    )
+                    .outerjoin(channel_table)
+                    .where(conversations.c.id == conversation_id)
                 )
                 .mappings()
                 .first()
@@ -408,7 +448,10 @@ def get_conversation(conversation_id: int) -> dict[str, object]:
     return {
         "conversation": {
             "id": conversation["id"],
-            "provider": "telegram",
+            "provider": conversation["channel"],
+            "channel_id": conversation["channel_id"],
+            "channel_name": conversation["channel_name"],
+            "channel_status": conversation["channel_status"],
             "channel": conversation["channel"],
             "name": conversation["name"],
             "tags": conversation_tags,
@@ -421,9 +464,7 @@ def get_conversation(conversation_id: int) -> dict[str, object]:
                 {
                     **row,
                     "author": (
-                        conversation["name"]
-                        if row["direction"] == IN
-                        else row["manager_name"]
+                        conversation["name"] if row["direction"] == IN else row["manager_name"]
                     ),
                 }
             )
@@ -470,8 +511,9 @@ def client_history(conversation_id: int) -> dict[str, object]:
                         messages.c.created_at,
                         conversations.c.id.label("conversation_id"),
                         conversations.c.channel,
+                        CHANNEL_NAME,
                     )
-                    .select_from(messages.join(conversations))
+                    .select_from(messages.join(conversations).outerjoin(channel_table))
                     .where(conversations.c.client_key == conversation["client_key"])
                     .order_by(messages.c.created_at, messages.c.id)
                 )
@@ -482,19 +524,23 @@ def client_history(conversation_id: int) -> dict[str, object]:
         engine.dispose()
 
     appeals: list[dict[str, Any]] = []
+    last_by_dialog: dict[int, dict[str, Any]] = {}
     for row in rows:
         at = int(row["created_at"])
-        if not appeals or at - int(appeals[-1]["ended_at"]) > APPEAL_GAP_SECONDS:
+        previous = last_by_dialog.get(row["conversation_id"])
+        if previous is None or at - int(previous["ended_at"]) > APPEAL_GAP_SECONDS:
             appeals.append(
                 {
                     "conversation_id": int(row["conversation_id"]),
                     "channel": row["channel"],
+                    "channel_name": row["channel_name"],
                     "started_at": at,
                     "ended_at": at,
                     "topic": None,
                 }
             )
-        appeal = appeals[-1]
+            last_by_dialog[row["conversation_id"]] = appeals[-1]
+        appeal = last_by_dialog[row["conversation_id"]]
         appeal["ended_at"] = at
         if appeal["topic"] is None and row["direction"] == IN:
             appeal["topic"] = _appeal_topic(row["text"], row["file_name"])
@@ -508,6 +554,7 @@ def client_history(conversation_id: int) -> dict[str, object]:
                 "id": f"{appeal['conversation_id']}:{appeal['started_at']}",
                 "conversation_id": appeal["conversation_id"],
                 "channel": appeal["channel"],
+                "channel_name": appeal["channel_name"],
                 "topic": appeal["topic"] or "Без темы",
                 "status": CLOSED,
                 "started_at": _iso(int(appeal["started_at"])),
@@ -594,8 +641,21 @@ def _load_message(message_id: int) -> RowMapping | None:
         with engine.connect() as connection:
             return (
                 connection.execute(
-                    select(*messages.c, conversations.c.chat_id)
-                    .select_from(messages.join(conversations))
+                    select(
+                        *messages.c,
+                        conversations.c.chat_id,
+                        channel_table.c.provider,
+                        channel_table.c.token,
+                    )
+                    .select_from(
+                        messages.join(conversations).outerjoin(
+                            channel_table,
+                            and_(
+                                channel_table.c.id == conversations.c.channel_id,
+                                channel_table.c.status == channels.CONNECTED,
+                            ),
+                        )
+                    )
                     .where(messages.c.id == message_id)
                 )
                 .mappings()
@@ -606,10 +666,17 @@ def _load_message(message_id: int) -> RowMapping | None:
 
 
 def _send(row: RowMapping) -> int:
-    """Отправляет ответ в Telegram; возвращает message_id или поднимает ошибку."""
-    token = channels.current_token()
+    """Отправляет ответ через канал диалога; возвращает message_id или поднимает ошибку."""
+    token = row["token"]
     if token is None:
-        raise channels.TelegramUnavailableError
+        raise channels.BotUnavailableError
+    if row["provider"] == "vk":
+        file = (
+            (row["file_name"], (attachments_dir() / row["file_path"]).read_bytes())
+            if row["file_path"]
+            else None
+        )
+        return vk.send(token, row["chat_id"], row["id"], row["text"] or "", file)
     if row["file_path"] is not None:
         content = (attachments_dir() / row["file_path"]).read_bytes()
         result = channels._call(
@@ -627,7 +694,7 @@ def _send(row: RowMapping) -> int:
             channels.REQUEST_TIMEOUT_SECONDS,
         )
     if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
-        raise channels.TelegramUnavailableError
+        raise channels.BotUnavailableError
     return int(result["message_id"])
 
 
@@ -638,7 +705,7 @@ def _deliver(message_id: int) -> dict[str, object]:
     try:
         values = {"status": DELIVERED, "telegram_message_id": _send(row)}
     except (
-        channels.TelegramUnavailableError,
+        channels.BotUnavailableError,
         channels.TelegramConflictError,
         channels.InvalidTokenError,
         OSError,
@@ -685,12 +752,13 @@ def reply(
     engine = _create_engine()
     try:
         with immediate_transaction(engine) as connection:
-            chat_id = connection.execute(
-                select(conversations.c.chat_id).where(conversations.c.id == conversation_id)
-            ).scalar()
-            if chat_id is None:
+            if not connection.scalar(
+                update(conversations)
+                .where(conversations.c.id == conversation_id)
+                .values(last_message_at=func.max(conversations.c.last_message_at, now))
+                .returning(conversations.c.id)
+            ):
                 raise ConversationNotFoundError
-            _touch_conversation(connection, int(chat_id), None, now)
             message_id = connection.execute(
                 insert(messages)
                 .values(
@@ -742,14 +810,11 @@ def attachment(message_id: int) -> tuple[Path, str, str] | None:
     engine = _create_engine()
     try:
         with engine.connect() as connection:
-            row = (
-                connection.execute(
-                    select(messages.c.file_path, messages.c.file_name, messages.c.kind).where(
-                        messages.c.id == message_id
-                    )
+            row = connection.execute(
+                select(messages.c.file_path, messages.c.file_name, messages.c.kind).where(
+                    messages.c.id == message_id
                 )
-                .first()
-            )
+            ).first()
     finally:
         engine.dispose()
     if row is None or row.file_path is None or row.file_name is None:
@@ -763,9 +828,7 @@ def get_preferences(manager_id: int) -> dict[str, object]:
     try:
         with engine.connect() as connection:
             sort = connection.execute(
-                select(inbox_preferences.c.sort).where(
-                    inbox_preferences.c.manager_id == manager_id
-                )
+                select(inbox_preferences.c.sort).where(inbox_preferences.c.manager_id == manager_id)
             ).scalar()
             rows = connection.execute(
                 select(saved_filters.c.id, saved_filters.c.name, saved_filters.c.filters)

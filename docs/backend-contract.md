@@ -150,21 +150,21 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 - Смена email: ссылка `/email-confirmation#token=…`, одноразовая, 24 часа; новый запрос заменяет прежнюю. До подтверждения вход по старому email. Сессии не отзываются, старый адрес не уведомляется (ADR-0007).
 - Смена пароля: текущий пароль подтверждает владельца профиля. Его ошибка не блокирует вход по OTP. С `sign_out_other_devices` удаляются все сессии менеджера, кроме текущей.
 
-## Каналы (Telegram)
+## Каналы Telegram и ВКонтакте
 
-Только администратор (`401` без сессии, `403` менеджеру); все `POST` требуют CSRF. Один бот на установку, получение обновлений — long polling (ADR-0007). Токен в ответах не возвращается никогда.
+Только администратор (`401` без сессии, `403` менеджеру). Все `POST` требуют CSRF. Платформа `{provider}` принимает `telegram` или `vk`. Объект канала содержит `id, provider, name, bot_username, status, error, updated_at, can_reconnect`. Токен не возвращается.
 
 | Эндпоинт | Тело | Успех | Ошибки |
 |---|---|---|---|
-| `GET /admin/channels` | — | `200 {"channel":{"provider":"telegram","name","bot_username","status","error","updated_at"}}`; ни разу не подключали — `status=disconnected`, остальное `null` | — |
-| `POST /admin/channels/telegram/check` | `{"token"}` (≤200) | `200 {"bot_username"}`; ничего не сохраняет | `422 field=token` — `Invalid bot token`; `502` — Bot API недоступен |
-| `POST /admin/channels/telegram` | `{"token","name"?}` (≤200; пустое имя → `Telegram`) | `200 {"channel"}`, `status=connected` | `422 field=token`; `409` — уже подключён; `502` |
-| `POST /admin/channels/telegram/disconnect` | — | `200 {"channel"}`, `status=disconnected` | `404` — канала нет |
+| `GET /admin/channels` | — | `200 {"channels":[…]}`, дополнительно `channel` для старого клиента Telegram | — |
+| `POST /admin/channels/{provider}/check` | `{"token"}` (≤512) | `200 {"bot_username"}` без сохранения | `422 field=token` или `settings` (Long Poll ВК), `502` |
+| `POST /admin/channels/{provider}` | `{"token","name"?,"channel_id"?}`, имя ≤200 | `200 {"channel"}`, статус `connected` | как при проверке, `422 field=channel_id` при несовпадении бота, `409` при дубликате |
+| `POST /admin/channels/{id}/disconnect` | — | `200 {"channel"}`, токен удалён, переписка сохранена | `404` |
 
-- Токен проверяется форматом `<id>:<секрет>` до запроса и `getMe` в Bot API (`401`/`404` → неверный). Неверный токен канал не меняет.
-- Подключение вызывает `deleteWebhook(drop_pending_updates)`: накопленные до подключения сообщения не забираются.
-- Фоновый поток (lifespan приложения) вызывает `getUpdates` с таймаутом 25 с. `401`/`404` → `status=error`, `error=token_invalid`; `409` (обновления забирает другое приложение) → `error=conflict`. Опрос канала в `error` останавливается до переподключения тем же `POST /admin/channels/telegram`. Сетевые сбои статус не меняют — повтор через 5 с. Сообщения сохраняются (см. «Входящие») до сдвига `update_offset`.
-- Отключение стирает токен, строку канала оставляет.
+- Старый `POST /admin/channels/telegram/disconnect` без ID работает только при единственном Telegram-канале.
+- Telegram проверяется через `getMe`. Подключение вызывает `deleteWebhook(drop_pending_updates)`. ВК использует ключ сообщества, событие `message_new` и текущий курсор Bots Long Poll. После подключения принимаются новые личные сообщения.
+- Каждый канал опрашивается независимо. События сохраняются до сдвига курсора. При недействительном токене или конфликте Telegram опрос канала останавливается со статусом `error` до переподключения. Сетевой сбой повторяется через 5 секунд.
+- Входящие фото и документы ВК хранятся отдельно по одному вложению на строку. Файлы ответа отправляются как документы. Повтор использует исходный канал и тот же `random_id` ВК.
 
 ## Входящие (#6)
 
@@ -172,18 +172,18 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 
 | Эндпоинт | Тело | Успех | Ошибки |
 |---|---|---|---|
-| `GET /conversations` | optional `?q=<string>` (подстрока без учёта регистра в имени клиента или тексте сообщений) | `200 {"conversations":[{"id","provider":"telegram","channel","name","last_message_at","unread_count","last_message","tags":[{"id","name"}],"pinned_at"}],"unread_total","last_incoming_id","incoming_total"}`; новые сверху; `pinned_at` — время закрепления у текущего менеджера или `null` | — |
-| `GET /conversations/{id}/messages` | — | `200 {"conversation":{"id","provider","channel","name","tags","assignee","transfer"},"messages":[…],"transfers":[…]}`; вся переписка по порядку | `404` |
-| `GET /conversations/{id}/client-history` | — | `200 {"client":{"name"},"appeals":[{"id","conversation_id","channel","topic","status":"closed","started_at","ended_at"}]}`; прошлые обращения клиента, новые сверху (см. ниже) | `404` |
+| `GET /conversations` | optional `?q=<string>` (подстрока без учёта регистра в имени клиента или тексте сообщений) | `200 {"conversations":[{"id","provider","channel_id","channel_name","name","last_message_at","unread_count","last_message","tags":[{"id","name"}],"pinned_at"}],"channels":[{"id","provider","name"}],"unread_total","last_incoming_id","incoming_total"}`; новые сверху; `pinned_at` — время закрепления у текущего менеджера или `null` | — |
+| `GET /conversations/{id}/messages` | — | `200 {"conversation":{"id","provider","channel","channel_id","channel_name","channel_status","name","tags","assignee","transfer"},"messages":[…],"transfers":[…]}`; вся переписка по порядку | `404` |
+| `GET /conversations/{id}/client-history` | — | `200 {"client":{"name"},"appeals":[{"id","conversation_id","channel","channel_name","topic","status":"closed","started_at","ended_at"}]}`; прошлые обращения клиента, новые сверху (см. ниже) | `404` |
 | `POST /conversations/{id}/read` | — | `200 {"status":"ok"}`; входящие диалога прочитаны для всех менеджеров | `404` |
 | `POST /conversations/{id}/pin` | — | `200 {"pinned_at"}`; повторный вызов время не меняет | `404`; `409 {"detail":"Pin limit reached","limit":5}` |
 | `DELETE /conversations/{id}/pin` | — | `200 {"status":"ok"}`; повторный вызов ничего не меняет | — |
 | `POST /conversations/{id}/messages` | `{"text"}` (1–4096 после trim) | `200 {"message"}`, `status` = `delivered`/`failed` | `422 field=text`; `404` |
-| `POST /conversations/{id}/files?name=&text=` | сырое тело файла, 1 Б–20 МиБ; `name` ≤255, `text` ≤1024 | `200 {"message"}` — отправка `sendDocument` | `422 field=file`/`name`/`text`; `413`; `404` |
+| `POST /conversations/{id}/files?name=&text=` | сырое тело файла, 1 Б–20 МиБ; `name` ≤255, `text` ≤1024 | `200 {"message"}` — документ через канал диалога | `422 field=file`/`name`/`text`; `413`; `404` |
 | `POST /messages/{id}/retry` | — | `200 {"message"}` | `409` — ответ не в статусе `failed` |
 | `GET /messages/{id}/attachment` | — | файл: фото — `image/jpeg` inline, документ — `application/octet-stream` attachment; `nosniff`, `CSP: sandbox` | `404` |
 | `GET /conversations/{id}/comments` | — | `200 {"comments":[{"id","text","author","created_at","mentions":[{"id","name","available"}]}],"colleagues":[{"id","name"}]}`; тред команды в порядке отправки, `colleagues` — активные коллеги для @упоминания (без текущего менеджера) | `404` |
-| `POST /conversations/{id}/comments` | `{"text"}` (1–4096 после trim) | `200 {"comment"}` — внутренний комментарий, в Telegram не отправляется | `422 field=text`; `404` |
+| `POST /conversations/{id}/comments` | `{"text"}` (1–4096 после trim) | `200 {"comment"}` — внутренний комментарий, клиенту не отправляется | `422 field=text`; `404` |
 
 `message`: `{"id","direction":"in"|"out","author":string|null,"kind":"text"|"photo"|"document"|"unsupported","text","file":{"name","size","available"}|null,"status":null|"sending"|"delivered"|"failed","created_at"}`.
 
@@ -193,7 +193,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 
 - Отдельный тред команды: хранится в `conversation_comments`, не смешивается с `messages`, не уходит в канал клиента, не меняет непрочитанность, порядок списка и выгрузку переписки.
 - Упоминание — `@Имя` в тексте; сервер сопоставляет его с менеджерами и сохраняет `[{"id","name"}]` с именем на момент отправки. При чтении `available=false` — коллега удалён, фронтенд показывает «пользователь не найден». Уведомление упомянутому не отправляется.
-- Комментарий изменяет только `conversation_comments`; отправка в Telegram не выполняется.
+- Комментарий изменяет только `conversation_comments`; отправка клиенту не выполняется.
 
 ## Передача обращений (#16)
 
@@ -209,7 +209,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 `transfer`: `{"id","from":{"id","name"}|null,"to":{"id","name"},"comment","status":"pending"|"accepted"|"returned","created_at","resolved_at"}`. `conversation.assignee` — текущий ответственный или `null`, `conversation.transfer` — последняя передача или `null`. Статус в шапке: `pending` — «Ожидает принятия», `returned` — «Возвращено». Запись о передаче показывается в ленте между сообщениями по времени.
 ## История обращений клиента (#13)
 
-Только менеджер. Обращение — всплеск переписки клиента: пауза больше 24 часов начинает новое обращение. История собирается по всем диалогам с тем же клиентом (ключ — имя без учёта регистра, `conversations.client_key`) и поэтому показывает обращения всех каналов; пока подключён только Telegram, метка канала у всех строк `telegram`. Текущее (не закрытое паузой) обращение в историю не входит. Тема — первое входящее сообщение обращения (до 80 символов), статус прошлого обращения — `closed`. Период 7 / 30 дней / год фильтруется на фронтенде, по умолчанию 30 дней.
+Только менеджер. Обращение — всплеск переписки клиента: пауза в диалоге больше 24 часов начинает новое обращение. История собирается по всем диалогам с тем же клиентом (ключ — имя без учёта регистра, `conversations.client_key`) и поэтому показывает обращения всех каналов. Текущее (не закрытое паузой) обращение в историю не входит. Тема — первое входящее сообщение обращения (до 80 символов), статус прошлого обращения — `closed`. Период 7 / 30 дней / год фильтруется на фронтенде, по умолчанию 30 дней.
 ## Сортировка и фильтры (#7)
 
 Только менеджер; у каждого свои настройки. Сортировка и фильтрация выполняются на фронтенде по полному `GET /conversations`; сервер хранит выбор.
@@ -218,7 +218,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 |---|---|---|---|
 | `GET /conversations/preferences` | — | `200 {"sort":"newest"/"oldest"/"unread","saved_filters":[{"id","name","filters"}]}`; по умолчанию `newest` | — |
 | `PUT /conversations/preferences/sort` | `{"sort"}` | `200` — как `GET` | `422 field=sort` |
-| `POST /conversations/saved-filters` | `{"name"` (1–50 после trim)`,"filters":{"channel":["telegram"],"tag":[id],"status":["unread"/"read"]}}` | `200` — как `GET`; то же название перезаписывает набор | `422` |
+| `POST /conversations/saved-filters` | `{"name"` (1–50 после trim)`,"filters":{"channel":["telegram","vk","channel:3"],"tag":[id],"status":["unread"/"read"]}}` | `200` — как `GET`; то же название перезаписывает набор | `422` |
 | `DELETE /conversations/saved-filters/{id}` | — | `200` — как `GET`; чужой/несуществующий id игнорируется | — |
 
 Значения внутри фильтра — ИЛИ, разные фильтры — И (ADR-0007).
@@ -274,7 +274,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 |---|---|
 | `from`, `to` | даты `YYYY-MM-DD` включительно; пусто — текущий месяц; границы считаются в часовом поясе компании (`LOGOS_TIMEZONE`) |
 | `manager_id` | только обращения этого менеджера |
-| `channel` | `all` (по умолчанию) или `telegram`; пока канал один, цифры совпадают |
+| `channel` | `all` (по умолчанию), `telegram` или `vk` |
 
 `200`:
 
@@ -338,14 +338,15 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 | `0016` | `conversation_transfers` + индекс `ix_conversation_transfers_conversation`; `managers.on_shift` (по умолчанию `1`), `conversations.assignee_manager_id`; демо-менеджер `igor@demo.logos` переводится вне смены |
 | `0017` | `conversations.channel`, `conversations.client_key` + индекс `ix_conversations_client_key`; заполняет канал `telegram` и ключ по имени |
 | `0018` | `audit_events` + индекс `ix_audit_events_occurred` |
+| `0019` | Каналы Telegram и ВК, привязка диалогов к каналам |
 
 - `administrators` (`id=1`, `login`, `password_hash`): единственный администратор, создаётся CLI; миграция `0002` не меняет строку и её логин/хеш.
 - `managers`: уникальный `email_normalized` на уровне БД; `password_hash` пуст у ожидающего; ограничения непустых имени/email.
 - `sessions`: уникальный `token_hash`, ровно один владелец (администратор или менеджер), `expires_at > created_at`.
 - `one_time_links`: уникальный `token_hash`, purpose (`invitation`/legacy `password_reset`), `consumed_at`/`revoked_at`, срок действия и частичный уникальный индекс для одной активной ссылки на менеджера. Ссылки восстановления больше не выпускаются и не проверяются.
 - `email_changes`: одна неподтверждённая смена на менеджера (уникальный `manager_id`), уникальный `token_hash`, новый адрес и его нормализованная форма; подтверждение удаляет строку.
-- `channels`: одна строка (`id=1`), `status` ∈ `connected`/`error`/`disconnected`, код ошибки, токен **открытым текстом** (ADR-0007; `NULL` после отключения), `update_offset` для `getUpdates`, `connected_at` отличает переподключения от устаревших результатов опроса.
-- `conversations`: диалог = личный чат Telegram, уникальный `chat_id`, имя клиента, `last_message_at`; `channel` — канал обращения, `client_key` — имя без учёта регистра для общего таймлайна истории (#13).
+- `channels`: уникальная пара `provider, external_id`, `status` ∈ `connected`/`error`/`disconnected`, код ошибки, токен **открытым текстом** (ADR-0007; `NULL` после отключения), `update_offset` для опроса, `connected_at` отличает переподключения от устаревших результатов опроса.
+- `conversations`: диалог = личный чат, уникальная пара `channel_id, chat_id`, имя клиента, `last_message_at`; `channel` — канал обращения, `client_key` — имя без учёта регистра для общего таймлайна истории (#13).
 - `messages`: `direction` `in`/`out`, `kind`, текст/подпись, имя/размер файла, `file_path` — имя файла в `attachments/` рядом с SQLite (отдаётся только через API). У входящих `read_at` (общая прочитанность), у исходящих `status`. Частичный уникальный индекс `(conversation_id, telegram_message_id) WHERE direction='in'` отсекает дубли.
 - `tags`: уникальный `name_normalized`; `manager_id` NULL — стандартный тег, иначе автор. `conversation_tags` — связь с CASCADE на диалог и тег.
 - `reply_templates`: общий шаблон ответа; `manager_id` — автор, менять и удалять может только он; CASCADE при удалении менеджера.
@@ -358,7 +359,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 - `conversation_transfers`: журнал передач (`from` — прежний владелец, `to` — получатель, комментарий, `status` ∈ `pending`/`accepted`/`returned`, `created_at`, `resolved_at`). `conversations.assignee_manager_id` — текущий ответственный (`NULL` — не назначен); `managers.on_shift` — участие в смене.
 - `audit_events`: время события, вид и id сотрудника, снимок имени, тип действия, описание, IP. Внешних ключей нет; строки не обновляются и не удаляются через API.
 
-В БД не хранятся открытые токены сессий и одноразовых ссылок — только SHA-256-дайджесты. Исключение — токен Telegram-бота: он нужен для вызовов Bot API.
+В БД не хранятся открытые токены сессий и одноразовых ссылок — только SHA-256-дайджесты. Исключение — токен канала: он нужен для вызовов Bot API.
 
 ## Конфигурация
 
@@ -391,7 +392,7 @@ SMTP-пароль и токены не должны попадать в `VITE_*`
 | SQLite доступна, все таблицы миграций присутствуют | `200` | `{"status":"ok"}` |
 | Файл/каталог недоступен, таблицы нет, колонок `administrators` не хватает | `503` | `{"detail":"Database is not ready"}` |
 
-Это проверка наличия схемы, а не версии миграций, целостности данных или наличия администратора. Внешние интеграции (SMTP, Telegram) не проверяются.
+Это проверка наличия схемы, а не версии миграций, целостности данных или наличия администратора. Внешние интеграции (SMTP, Telegram, ВК) не проверяются.
 
 ## Консольная команда (не HTTP)
 

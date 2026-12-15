@@ -1,6 +1,6 @@
 export const TELEGRAM_LABEL = 'Telegram'
 
-/** Название канала для метки обращения; пока известен только Telegram. */
-export function channelLabel(channel: string): string {
-  return channel === 'telegram' ? TELEGRAM_LABEL : channel
+export function channelLabel(channel: string, name?: string | null): string {
+  const label = channel === 'telegram' ? TELEGRAM_LABEL : channel === 'vk' ? 'ВКонтакте' : channel
+  return name ? `${label} · ${name}` : label
 }

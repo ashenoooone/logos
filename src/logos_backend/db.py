@@ -224,8 +224,7 @@ email_changes = Table(
     CheckConstraint("expires_at > created_at", name="ck_email_changes_expiry"),
 )
 
-# Один Telegram-бот на установку (ADR-0007): строка с id=1. Отключение очищает
-# токен, но строку не удаляет — переписка из #6 будет ссылаться на канал.
+# Отключение очищает токен, сохраняя привязку переписки.
 channels = Table(
     CHANNELS_TABLE,
     metadata,
@@ -238,18 +237,22 @@ channels = Table(
     Column("update_offset", Integer, nullable=False),
     Column("connected_at", Integer, nullable=False),
     Column("updated_at", Integer, nullable=False),
-    CheckConstraint("id = 1", name="ck_channels_single"),
+    Column("provider", String, nullable=False, server_default="telegram"),
+    Column("external_id", Integer),
+    UniqueConstraint("provider", "external_id", name="uq_channel_identity"),
     CheckConstraint(
         "status IN ('connected', 'error', 'disconnected')", name="ck_channels_status"
     ),
 )
 
-# Диалог = личный чат клиента с ботом (ADR-0007); chat_id — id чата Telegram.
+# Диалог = личный чат клиента с конкретным ботом.
 conversations = Table(
     CONVERSATIONS_TABLE,
     metadata,
     Column("id", Integer, primary_key=True),
-    Column("chat_id", Integer, nullable=False, unique=True),
+    Column("chat_id", Integer, nullable=False),
+    Column("channel_id", Integer, ForeignKey("channels.id")),
+    UniqueConstraint("channel_id", "chat_id", name="uq_channel_chat"),
     Column("name", String, nullable=False),
     Column(
         "assignee_manager_id",

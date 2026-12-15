@@ -1,4 +1,4 @@
-import { Alert, Button, Flex, Group, Loader, Paper, Stack, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Flex, Group, Loader, Paper, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 
@@ -88,16 +88,29 @@ export function TagsAdminPanel() {
     )
   }
 
+  const standard = tags.filter((tag) => tag.standard).length
+  const marks = tags.reduce((sum, tag) => sum + tag.conversation_count, 0)
+
   return (
-    <Flex direction={{ base: 'column', md: 'row' }} gap="xl" align="flex-start">
-      <Stack gap="lg" style={{ flex: 1, minWidth: 0 }} w="100%">
+    <Stack gap="lg">
+      <Stack gap={4}>
         <Title order={1}>Теги</Title>
-        {error && (
-          <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
-        <Stack gap={0} style={{ borderTop: '2px solid var(--mantine-color-ink-6)' }}>
+        <Text c="dimmed">Метки для быстрого поиска и группировки обращений.</Text>
+      </Stack>
+      {error && (
+        <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+
+      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="lg">
+        <SummaryTile tone="violet" label="Всего тегов" value={tags.length} />
+        <SummaryTile tone="green" label="Стандартные" value={standard} />
+        <SummaryTile tone="orange" label="На диалогах" value={marks} />
+      </SimpleGrid>
+
+      <Flex direction={{ base: 'column', md: 'row' }} gap="xl" align="flex-start">
+        <Stack gap={0} style={{ flex: 1, minWidth: 0 }} w="100%">
           {tags.length === 0 && (
             <Text c="dimmed" py="md">
               Тегов пока нет.
@@ -106,11 +119,10 @@ export function TagsAdminPanel() {
           {tags.map((tag) => (
             <Group
               key={tag.id}
+              className="logos-row"
               justify="space-between"
               wrap="wrap"
               gap="sm"
-              py="md"
-              style={{ borderBottom: '1px solid var(--mantine-color-gray-3)' }}
             >
               <Group gap="md" wrap="wrap" style={{ minWidth: 0 }}>
                 <TagBadge tag={tag} />
@@ -138,27 +150,44 @@ export function TagsAdminPanel() {
             </Group>
           ))}
         </Stack>
-      </Stack>
 
-      <Paper bg="gray.0" p="lg" w={{ base: '100%', md: 320 }} style={{ flexShrink: 0 }}>
-        <form onSubmit={handleCreate}>
-          <Stack gap="md">
-            <TextInput
-              label="Новый стандартный тег"
-              maxLength={50}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-            <Button type="submit" loading={pending} disabled={!name.trim()} fullWidth>
-              Добавить
-            </Button>
-            <Text size="sm" c="dimmed">
-              Стандартные теги видны всем менеджерам в подсказках. Менеджеры создают свои теги сами и
-              удаляют только свои. Удалённый тег снимается со всех диалогов.
-            </Text>
-          </Stack>
-        </form>
-      </Paper>
-    </Flex>
+        <Paper bg="gray.0" p="lg" w={{ base: '100%', md: 340 }} style={{ flexShrink: 0 }}>
+          <form onSubmit={handleCreate}>
+            <Stack gap="md">
+              <Title order={2} fz="lg">
+                Новый стандартный тег
+              </Title>
+              <TextInput
+                label="Название тега"
+                placeholder="Например, «Доставка»"
+                maxLength={50}
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
+              />
+              <Button type="submit" loading={pending} disabled={!name.trim()} fullWidth>
+                Добавить
+              </Button>
+              <Text size="sm" c="dimmed">
+                Стандартные теги видны всем менеджерам в подсказках. Менеджеры создают свои теги сами и
+                удаляют только свои. Удалённый тег снимается со всех диалогов.
+              </Text>
+            </Stack>
+          </form>
+        </Paper>
+      </Flex>
+    </Stack>
+  )
+}
+
+function SummaryTile({ tone, label, value }: { tone: 'violet' | 'green' | 'orange'; label: string; value: number }) {
+  return (
+    <div className={`logos-hub-tile logos-hub-stat logos-hub-${tone}`}>
+      <Text component="span" className="logos-hub-title">
+        {label}
+      </Text>
+      <p className="logos-hub-figure">
+        <span className="logos-hub-number">{value}</span>
+      </p>
+    </div>
   )
 }
