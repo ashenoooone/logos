@@ -292,12 +292,13 @@ export function ReplyTemplates({
                           size="xs"
                           error={!values[variable]?.trim() ? 'Заполните переменную' : null}
                           value={values[variable] ?? ''}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const value = event.currentTarget.value
                             setValues((current) => ({
                               ...current,
-                              [variable]: event.currentTarget.value,
+                              [variable]: value,
                             }))
-                          }
+                          }}
                         />
                       ))}
                     </Stack>
