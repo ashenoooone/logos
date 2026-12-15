@@ -5,7 +5,7 @@ colorSchema: light
 transition: slide-left
 fonts:
   sans: Inter
-  weights: '400,500,600,700,800'
+  weights: "400,500,600,700,800"
   provider: google
 class: dark-slide
 ---
@@ -122,17 +122,27 @@ class: dark-slide
 
 # Два спринта
 
-<p class="lead mt-2">Сначала — единое рабочее место. Затем — удобная работа с клиентами и командой.</p>
+<p class="lead mt-2" style="font-size: 1.05rem">Сначала — единое рабочее место. Затем — удобная работа с клиентами и командой.</p>
 
-<div class="grid grid-cols-2 gap-6 mt-6">
+<div class="grid grid-cols-2 gap-5 mt-5">
 
-<div class="card" style="box-shadow: 0 0 0 2px var(--ink)">
-  <div class="flex justify-between items-center mb-3">
+<div class="card" style="box-shadow: 0 0 0 2px var(--ink); padding: 1rem 1.25rem">
+  <div class="flex justify-between items-center mb-2">
     <b class="text-lg">01 · Первый спринт</b><span class="pill pill-dark">сегодня</span>
   </div>
-  <ol class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm list-none p-0 m-0">
+  <div class="flex items-center gap-2 mb-0.5">
+    <span class="role role-admin" style="font-size: 0.7rem; padding: 0.15rem 0.6rem">Администратор</span>
+    <span class="text-xs" style="color: var(--dim)">2 истории</span>
+  </div>
+  <ol class="grid grid-cols-2 gap-x-3 gap-y-1 p-0 m-0" style="font-size: 0.8rem; line-height: 1.3">
     <li>Регистрация менеджеров</li>
     <li>Управление мессенджерами</li>
+  </ol>
+  <div class="flex items-center gap-2 mt-2.5 mb-0.5">
+    <span class="role role-manager" style="font-size: 0.7rem; padding: 0.15rem 0.6rem">Менеджер</span>
+    <span class="text-xs" style="color: var(--dim)">6 историй</span>
+  </div>
+  <ol class="grid grid-cols-2 gap-x-3 gap-y-1 p-0 m-0" start="3" style="font-size: 0.8rem; line-height: 1.3">
     <li>Пароль для учётной записи</li>
     <li>Приём сообщений</li>
     <li>Вход в учётную запись</li>
@@ -142,21 +152,31 @@ class: dark-slide
   </ol>
 </div>
 
-<div class="card" v-click style="background: var(--bg-soft); box-shadow: none">
-  <div class="flex justify-between items-center mb-3">
-    <b class="text-lg" style="color: var(--dim)">02 · Второй спринт</b><span class="pill" style="background: #fff">далее</span>
+<div class="card" v-click style="background: var(--bg-soft); box-shadow: none; padding: 1rem 1.25rem">
+  <div class="flex justify-between items-center mb-2">
+    <b class="text-lg" style="color: var(--dim)">02 · Второй спринт</b><span class="pill" style="background: #fff">в дальнейшем</span>
   </div>
-  <ol class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm list-none p-0 m-0" style="color: var(--dim)">
+  <div class="flex items-center gap-2 mb-0.5">
+    <span class="role role-admin" style="font-size: 0.7rem; padding: 0.15rem 0.6rem; opacity: 0.85">Администратор</span>
+    <span class="text-xs" style="color: var(--dim)">4 истории</span>
+  </div>
+  <ol class="grid grid-cols-2 gap-x-3 gap-y-1 p-0 m-0" style="font-size: 0.8rem; line-height: 1.3; color: var(--dim)">
+    <li>Формирование отчёта</li>
+    <li>Объединение контактов</li>
+    <li>Мониторинг менеджеров</li>
+    <li>Журнал действий</li>
+  </ol>
+  <div class="flex items-center gap-2 mt-2.5 mb-0.5">
+    <span class="role role-manager" style="font-size: 0.7rem; padding: 0.15rem 0.6rem; opacity: 0.85">Менеджер</span>
+    <span class="text-xs" style="color: var(--dim)">6 историй</span>
+  </div>
+  <ol class="grid grid-cols-2 gap-x-3 gap-y-1 p-0 m-0" start="5" style="font-size: 0.8rem; line-height: 1.3; color: var(--dim)">
     <li>Шаблоны ответов</li>
     <li>Внутренние комментарии</li>
     <li>Закрепление диалогов</li>
     <li>Передача обращений</li>
     <li>История обращений</li>
-    <li>Формирование отчёта</li>
-    <li>Объединение контактов</li>
-    <li>Мониторинг менеджеров</li>
     <li>Заметки о клиентах</li>
-    <li>Журнал действий</li>
   </ol>
 </div>
 
@@ -164,7 +184,9 @@ class: dark-slide
 
 <!--
 Работу разбили на два спринта. Первый — фундамент: доступ, каналы, входящие. Это сегодня.
+В первом спринте две истории администратора — приглашение менеджеров и управление мессенджерами. Остальные шесть — менеджера: пароль, вход, данные, сообщения, сортировка и теги.
 [клик] Второй — то, что делает работу удобнее: шаблоны, комментарии, отчёты, мониторинг. К нему вернёмся в конце.
+Во втором спринте четыре истории администратора — формирование отчёта, объединение контактов, мониторинг менеджеров и журнал действий. Остальные шесть — менеджера: шаблоны, комментарии, закрепление и передача обращений, история обращений и заметки о клиентах.
 -->
 
 ---
@@ -208,6 +230,7 @@ class: dark-slide
 -->
 
 ---
+
 layout: center
 class: act act-violet
 transition: fade
@@ -227,6 +250,7 @@ transition: fade
 
 <Story no="1.1" log="LOG-33" role="Администратор" title="Регистрация менеджеров"
   story="Как администратор, я хочу регистрировать менеджеров, чтобы они получили доступ к системе."
+  value="Завести менеджера за минуту: указал email — доступ сам пришёл на почту."
   img="/mockups/1-1.png">
 
 - **Успех:** форма в «Сотрудниках» → аккаунт и письмо-приглашение
@@ -249,6 +273,7 @@ Email уже занят — понятное сообщение.
 
 <Story no="1.2" log="LOG-23" role="Менеджер" title="Пароль для учётной записи"
   story="Как менеджер, я хочу указать пароль для своей учётной записи, чтобы обеспечить её безопасность."
+  value="Первый вход без админа: сам задал пароль — сразу работаешь."
   img="/mockups/1-2.png">
 
 - **Успех:** ссылка из письма → новый пароль → сразу в системе
@@ -267,6 +292,7 @@ Email уже занят — понятное сообщение.
 
 <Story no="2.1" log="LOG-27" role="Менеджер" title="Вход в учётную запись"
   story="Как менеджер, я хочу входить в учётную запись, чтобы получить доступ к системе."
+  value="Возврат к работе в пару кликов: сессия не вылетает в течение дня."
   img="/mockups/2-1.png">
 
 - **Успех:** в шапке — профиль и кнопка «Выйти»
@@ -287,6 +313,7 @@ Email уже занят — понятное сообщение.
 
 <Story no="2.2" log="LOG-28" role="Менеджер" title="Изменение данных учётной записи"
   story="Как менеджер, я хочу изменить данные для входа, чтобы восстановить доступ к системе."
+  value="Забыл пароль — восстановил сам, без письма админу и простоя."
   img="/mockups/2-2.png">
 
 - **Новый email** работает только после подтверждения по ссылке
@@ -309,6 +336,7 @@ Email уже занят — понятное сообщение.
 -->
 
 ---
+
 layout: center
 class: act act-night
 transition: fade
@@ -328,6 +356,7 @@ transition: fade
 
 <Story no="3.1" log="LOG-29" role="Администратор" title="Управление мессенджерами"
   story="Как администратор, я хочу управлять мессенджерами, чтобы менеджеры получали сообщения от клиентов."
+  value="Один токен — и клиентские сообщения сразу идут менеджерам."
   img="/mockups/3-1.png">
 
 - **Успех:** токен доступа → канал создан, статус «подключён»
@@ -348,6 +377,7 @@ transition: fade
 
 <Story no="3.2" log="LOG-30" role="Менеджер" title="Приём сообщений от клиентов"
   story="Как менеджер, я хочу принимать сообщения клиентов, чтобы агрегировать сообщения из разных мессенджеров."
+  value="Все обращения в одном окне: ни одно сообщение не теряется."
   img="/mockups/3-2.png">
 
 - **Успех:** все диалоги одним списком, ответ с вложениями, статус «доставлено»
@@ -363,6 +393,7 @@ transition: fade
 -->
 
 ---
+
 layout: center
 class: act act-orange
 transition: fade
@@ -382,6 +413,7 @@ transition: fade
 
 <Story no="4.1" log="LOG-31" role="Менеджер" title="Сортировка сообщений"
   story="Как менеджер, я хочу сортировать сообщения клиентов, чтобы быстро находить нужные."
+  value="Нужный диалог — за секунды, даже среди сотен."
   img="/mockups/4-1.png">
 
 - **По умолчанию** новые сверху, выбранная сортировка запоминается
@@ -404,6 +436,7 @@ transition: fade
 
 <Story no="4.2" log="LOG-32" role="Менеджер" title="Классификация сообщений (теги)"
   story="Как менеджер, я хочу добавлять теги к диалогам клиентов, чтобы разделять их по тематикам."
+  value="Сразу видно, где возврат, а где доставка — прямо в списке."
   img="/mockups/4-2.png">
 
 - **Успех:** тег виден в диалоге и в строке списка; свои теги видит только автор
@@ -439,19 +472,31 @@ transition: fade
   </div>
 </div>
 
-<div class="flex gap-3 mt-8 flex-wrap" v-click>
-  <span class="pill">Пригласили менеджеров</span>
-  <span class="pill">Сделали вход и восстановление</span>
-  <span class="pill">Собрали профиль</span>
-  <span class="pill">Подключили каналы</span>
-  <span class="pill">Объединили входящие</span>
-  <span class="pill">Добавили фильтры</span>
-  <span class="pill">Ввели теги</span>
+<div class="mt-7 space-y-2.5" v-click>
+  <div class="flex items-start gap-3">
+    <span class="role role-admin shrink-0" style="display: inline-flex; align-items: center; justify-content: center; min-width: 11.5rem">Администратор · 2 истории</span>
+    <div class="flex-1 grid grid-cols-2 gap-2">
+      <span class="pill"><b class="num" style="color: var(--dim)">1.1</b> Регистрация менеджеров</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">3.1</b> Управление мессенджерами</span>
+    </div>
+  </div>
+  <div class="flex items-start gap-3">
+    <span class="role role-manager shrink-0" style="display: inline-flex; align-items: center; justify-content: center; min-width: 11.5rem">Менеджер · 6 историй</span>
+    <div class="flex-1 grid grid-cols-2 gap-2">
+      <span class="pill"><b class="num" style="color: var(--dim)">1.2</b> Пароль для учётной записи</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">2.1</b> Вход в учётную запись</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">2.2</b> Изменение данных учётной записи</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">3.2</b> Приём сообщений от клиентов</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">4.1</b> Сортировка сообщений</span>
+      <span class="pill"><b class="num" style="color: var(--dim)">4.2</b> Классификация сообщений (теги)</span>
+    </div>
+  </div>
 </div>
 
 <!--
 Итог: реализовали восемь историй, прошли все тридцать четыре приёмочных теста, поддержали две роли и подключили первый канал — Telegram.
-[клик] От приглашения сотрудника до ответа клиенту с тегом — весь путь закрыт.
+[клик] Две истории — администратора: приглашение менеджеров и подключение каналов. Шесть — менеджера: пароль, вход, профиль, входящие, сортировка с фильтрами и теги.
+От приглашения сотрудника до ответа клиенту с тегом — весь путь закрыт.
 -->
 
 ---
@@ -476,6 +521,7 @@ transition: fade
 -->
 
 ---
+
 layout: center
 class: dark-slide
 transition: fade
