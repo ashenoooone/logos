@@ -14,7 +14,7 @@ pnpm build    # статическая сборка в dist/
 - `style.css` — цвета и формы из `frontend/src/app/config/theme.ts` и `global.css`.
 - `components/Story.vue` — слайд пользовательской истории.
 - `public/mockups/` — макеты YouGile для второго спринта и первого демо.
-- `public/screens/` — скриншоты приложения для первого спринта.
+- `public/screens/` — реальные скриншоты приложения для обоих спринтов.
 
 ## GitHub Pages
 
