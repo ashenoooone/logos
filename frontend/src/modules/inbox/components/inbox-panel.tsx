@@ -354,7 +354,7 @@ export function InboxPanel() {
         )}
         <Paper withBorder style={{ display: 'flex', height: HEIGHT, overflow: 'hidden' }}>
           <Box
-            w={{ base: '100%', sm: 340 }}
+            w={{ base: '100%', sm: 340, lg: 'clamp(250px, 100vw - 940px, 340px)' }}
             display={{ base: selectedId === null ? 'flex' : 'none', sm: 'flex' }}
             style={{ flexDirection: 'column', borderRight: '1px solid var(--mantine-color-gray-3)' }}
           >
@@ -797,30 +797,19 @@ function ThreadView({
           gap="sm"
           px="md"
           py="sm"
-          wrap="nowrap"
           style={{ borderBottom: '1px solid var(--mantine-color-gray-3)' }}
         >
           <CloseButton hiddenFrom="sm" aria-label="К списку диалогов" onClick={onClose} />
           <Avatar radius="xl" color="initials" name={thread.conversation.name}>
             {initials(thread.conversation.name)}
           </Avatar>
-          <Box style={{ minWidth: 0, flex: 1 }}>
+          <Box style={{ minWidth: 0, flex: '1 0 120px' }}>
             <Text fw={600} truncate>{thread.conversation.name}</Text>
             <Text size="xs" c="dimmed" truncate title={thread.conversation.channel_name ?? undefined}>
               {channelLabel(thread.conversation.provider, thread.conversation.channel_name)}
             </Text>
           </Box>
-          {thread.conversation.assignee && (
-            <Text size="xs" c="dimmed" truncate visibleFrom="sm">
-              ответственный: {thread.conversation.assignee.name}
-            </Text>
-          )}
-          {transfer && (
-            <Badge size="sm" variant="light" color={TRANSFER_COLORS[transfer.status]}>
-              {TRANSFER_LABELS[transfer.status]}
-            </Badge>
-          )}
-          <Group gap={6} ml="auto" wrap="nowrap">
+          <Group gap={6} justify="flex-end">
             {pinCount !== undefined && (
               <Tooltip
                 label={`Закреплено ${PIN_LIMIT} из ${PIN_LIMIT}. Снимите закрепление с одного из диалогов.`}
@@ -837,32 +826,11 @@ function ThreadView({
                 </Button>
               </Tooltip>
             )}
-            {pendingForMe && (
-              <>
-                <Button
-                  size="xs"
-                  loading={resolving}
-                  onClick={() => void resolve(acceptTransfer)}
-                >
-                  Принять
-                </Button>
-                <Button
-                  size="xs"
-                  variant="default"
-                  disabled={resolving}
-                  onClick={() => void resolve(returnTransfer)}
-                >
-                  Возвратить
-                </Button>
-              </>
+            {transfer?.status !== 'pending' && (
+              <Button size="xs" variant="light" onClick={() => setTransferOpen(true)}>
+                Передать
+              </Button>
             )}
-            <Button
-              size="xs"
-              variant={pendingForMe ? 'default' : 'light'}
-              onClick={() => setTransferOpen(true)}
-            >
-              Передать
-            </Button>
             <Button
               hiddenFrom="lg"
               size="compact-xs"
@@ -873,6 +841,36 @@ function ThreadView({
             </Button>
           </Group>
         </Group>
+
+        {(transfer || thread.conversation.assignee) && (
+          <Group gap="xs" px="md" py={6} bg="gray.0">
+            {transfer && (
+              <Badge size="sm" variant="light" color={TRANSFER_COLORS[transfer.status]}>
+                {TRANSFER_LABELS[transfer.status]}
+              </Badge>
+            )}
+            {thread.conversation.assignee && (
+              <Text size="xs" c="dimmed" truncate>
+                Ответственный: {thread.conversation.assignee.name}
+              </Text>
+            )}
+            {pendingForMe && (
+              <Group gap={6} ml="auto" wrap="nowrap">
+                <Button size="xs" loading={resolving} onClick={() => void resolve(acceptTransfer)}>
+                  Принять
+                </Button>
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={resolving}
+                  onClick={() => void resolve(returnTransfer)}
+                >
+                  Возвратить
+                </Button>
+              </Group>
+            )}
+          </Group>
+        )}
 
         {appeal && (
           <Group
@@ -1169,23 +1167,22 @@ function Composer({
             <CloseButton size="sm" aria-label="Убрать файл" onClick={() => setFile(null)} />
           </Group>
         )}
-        <Group gap="sm" wrap="nowrap" align="flex-end">
-          <Textarea
-            aria-label="Ответ"
-            placeholder={`Ответ… (уйдёт в ${destination})`}
-            autosize
-            minRows={1}
-            maxRows={6}
-            style={{ flex: 1 }}
-            value={text}
-            error={error}
-            onChange={(event) => setText(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                void handleSubmit(event)
-              }
-            }}
-          />
+        <Textarea
+          aria-label="Ответ"
+          placeholder={`Ответ… (уйдёт в ${destination})`}
+          autosize
+          minRows={3}
+          maxRows={6}
+          value={text}
+          error={error}
+          onChange={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              void handleSubmit(event)
+            }
+          }}
+        />
+        <Group gap="xs">
           <ReplyTemplates
             conversationName={conversationName}
             onInsert={(template) =>
@@ -1202,7 +1199,7 @@ function Composer({
               </ActionIcon>
             )}
           </FileButton>
-          <Button type="submit" loading={pending} disabled={!canSend}>
+          <Button type="submit" ml="auto" loading={pending} disabled={!canSend}>
             Отправить
           </Button>
         </Group>

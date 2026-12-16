@@ -139,11 +139,14 @@ export function ReplyTemplates({
 
   return (
     <>
-      <Button variant="default" size="lg" onClick={openDialog}>
+      <Button variant="default" onClick={openDialog}>
         Шаблоны
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Шаблоны ответов" size="lg">
         <Stack gap="sm">
+          <Text size="sm" c="dimmed">
+            Шаблоны доступны всем менеджерам. Изменять и удалять их может только автор.
+          </Text>
           {error && (
             <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
               {error}

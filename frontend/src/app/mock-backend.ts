@@ -32,6 +32,7 @@ interface MessageRow {
   created_at: string
 }
 interface ConversationRow {
+  channel_id?: Id
   id: Id
   name: string
   tags: Id[]
@@ -139,7 +140,7 @@ const TAGS: [string, Id | null][] = [
   ['Новый клиент', null],
   ['Перезвонить', 1],
 ]
-const DIALOGS: [string, string[], Line[], boolean][] = [
+const DIALOGS: [string, string[], Line[], boolean, Id?][] = [
   [
     'Екатерина Волкова',
     ['Новый клиент'],
@@ -206,6 +207,7 @@ const DIALOGS: [string, string[], Line[], boolean][] = [
     true,
   ],
   ['Павел Морозов', ['Новый клиент', 'Оплата'], [[3, 'in', 'Можно оплатить частями?', null]], false],
+  ['Екатерина Волкова', [], [[60 * 24 * 3, 'in', 'Можно забрать заказ самостоятельно?', null]], true, 2],
 ]
 
 function seed(): Db {
@@ -232,6 +234,15 @@ function seed(): Db {
       status: 'connected',
       error: null,
       updated_at: ago(60 * 24 * 30),
+    }, {
+      id: 2,
+      can_reconnect: true,
+      provider: 'vk',
+      name: 'Магазин',
+      bot_username: 'demo_vk_2',
+      status: 'connected',
+      error: null,
+      updated_at: ago(60 * 24 * 30),
     }],
     conversations: [],
     messages: [],
@@ -246,10 +257,11 @@ function seed(): Db {
     prefs: {},
     audit: [],
   }
-  DIALOGS.forEach(([name, tags, lines, read], index) => {
+  DIALOGS.forEach(([name, tags, lines, read, channel_id = 1], index) => {
     const conversation_id = index + 1
     db.conversations.push({
       id: conversation_id,
+      channel_id,
       name,
       tags: tags.map((tag) => db.tags.find((row) => row.name === tag)!.id),
       pins: {},
@@ -543,6 +555,17 @@ const tagRefs = (db: Db, ids: Id[]) =>
 const findConversation = (db: Db, id: string) => db.conversations.find((row) => row.id === Number(id))
 const notFound: Reply = [404, { detail: 'Not Found' }]
 
+function channelView(db: Db, conversation: ConversationRow) {
+  const channel = db.channels.find((row) => row.id === (conversation.channel_id ?? 1))!
+  return {
+    provider: channel.provider,
+    channel: channel.provider,
+    channel_id: channel.id,
+    channel_name: channel.name,
+    channel_status: channel.status,
+  }
+}
+
 route('GET', '/conversations', 'manager', ({ db, query }) => {
   const q = (query.get('q') ?? '').trim().toLowerCase()
   const incoming = db.messages.filter((row) => row.direction === 'in')
@@ -559,8 +582,7 @@ route('GET', '/conversations', 'manager', ({ db, query }) => {
     )
     .map(({ conversation, messages, last }) => ({
       id: conversation.id,
-      provider: 'telegram',
-      channel: 'telegram', channel_id: 1, channel_name: db.channels[0].name, channel_status: db.channels[0].status,
+      ...channelView(db, conversation),
       name: conversation.name,
       last_message_at: last?.created_at ?? ago(0),
       unread_count: messages.filter((row) => row.direction === 'in' && !row.read).length,
@@ -603,8 +625,7 @@ route('GET', '/conversations/:id/messages', 'manager', ({ db, params }) => {
     {
       conversation: {
         id: conversation.id,
-        provider: 'telegram',
-        channel: 'telegram', channel_id: 1, channel_name: db.channels[0].name, channel_status: db.channels[0].status,
+        ...channelView(db, conversation),
         name: conversation.name,
         tags: tagRefs(db, conversation.tags),
         assignee: assignee ? { id: assignee, name: managerName(db, assignee) } : null,
@@ -620,28 +641,31 @@ route('GET', '/conversations/:id/client-history', 'manager', ({ db, params }) =>
   const conversation = findConversation(db, params[0])
   if (!conversation) return notFound
   const key = conversation.name.toLowerCase()
-  const ids = db.conversations.filter((row) => row.name.toLowerCase() === key).map((row) => row.id)
-  const messages = db.messages
-    .filter((row) => ids.includes(row.conversation_id))
-    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-  // Обращение — всплеск переписки; пауза > 24 ч начинает новое. Текущее не показываем.
-  const bursts: MessageRow[][] = []
-  for (const row of messages) {
-    const last = bursts.at(-1)?.at(-1)
-    if (!last || Date.parse(row.created_at) - Date.parse(last.created_at) > 24 * 60 * MINUTE) bursts.push([row])
-    else bursts.at(-1)!.push(row)
-  }
-  const current = bursts.at(-1)
-  if (current && Date.now() - Date.parse(current.at(-1)!.created_at) <= 24 * 60 * MINUTE) bursts.pop()
-  const appeals = bursts.reverse().map((burst) => ({
-    id: `${burst[0].conversation_id}-${burst[0].id}`,
-    conversation_id: burst[0].conversation_id,
-    channel: 'telegram',
-    topic: (burst.find((row) => row.direction === 'in')?.text ?? '—').slice(0, 80),
-    status: 'closed',
-    started_at: burst[0].created_at,
-    ended_at: burst.at(-1)!.created_at,
-  }))
+  const day = 24 * 60 * MINUTE
+  const appeals = db.conversations
+    .filter((row) => row.name.toLowerCase() === key)
+    .flatMap((dialog) => {
+      const { channel, channel_name } = channelView(db, dialog)
+      const bursts: MessageRow[][] = []
+      for (const row of messagesOf(db, dialog.id)) {
+        const last = bursts.at(-1)?.at(-1)
+        if (!last || Date.parse(row.created_at) - Date.parse(last.created_at) > day) bursts.push([row])
+        else bursts.at(-1)!.push(row)
+      }
+      return bursts
+        .filter((burst) => Date.now() - Date.parse(burst.at(-1)!.created_at) > day)
+        .map((burst) => ({
+          id: `${dialog.id}-${burst[0].id}`,
+          conversation_id: dialog.id,
+          channel,
+          channel_name,
+          topic: (burst.find((row) => row.direction === 'in')?.text ?? '—').slice(0, 80),
+          status: 'closed',
+          started_at: burst[0].created_at,
+          ended_at: burst.at(-1)!.created_at,
+        }))
+    })
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
   return [200, { client: { name: conversation.name }, appeals }]
 })
 
@@ -1096,7 +1120,8 @@ route('GET', '/admin/reports/statistics', 'admin', ({ db, query }) => {
   type Stat = { owner: Id | null; answered: boolean; closed: boolean; response: number | null }
   const stats: Stat[] = []
   for (const conversation of db.conversations) {
-    if (query.get('channel') === 'vk') continue
+    const channel = query.get('channel')
+    if (channel && channel !== 'all' && channel !== channelView(db, conversation).provider) continue
     const period = messagesOf(db, conversation.id).filter((row) => {
       const at = Date.parse(row.created_at)
       return at >= start && at <= end
@@ -1249,13 +1274,10 @@ function notify(text: string, link?: string) {
 function showBanner() {
   const box = document.createElement('div')
   box.style.cssText =
-    'position:fixed;right:12px;bottom:12px;z-index:10000;max-width:340px;padding:10px 12px;' +
+    'right:12px;bottom:12px;z-index:10000;max-width:340px;padding:10px 12px;' +
     'border-radius:10px;background:#1f2937;color:#f9fafb;font:12px/1.45 system-ui,sans-serif;' +
     'box-shadow:0 6px 24px rgba(0,0,0,.25)'
-  if (window.matchMedia('(max-width: 600px)').matches) {
-    box.style.position = 'static'
-    box.style.margin = '12px auto'
-  }
+  box.className = 'logos-demo-banner'
   const info = document.createElement('div')
   info.innerHTML =
     '<b>Демо без сервера</b> — данные в localStorage браузера.<br>' +
