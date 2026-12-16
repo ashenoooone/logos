@@ -86,7 +86,12 @@ export function InboxToolbar({
             <Chip key={provider} value={provider}>{channelLabel(provider)}</Chip>
           ))}
           {channels.map((item) => (
-            <Chip key={item.id} value={`channel:${item.id}`}>
+            <Chip
+              key={item.id}
+              value={`channel:${item.id}`}
+              maw="100%"
+              styles={{ label: { whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto', minHeight: 'var(--chip-size)' } }}
+            >
               {channelLabel(item.provider, item.name)}
             </Chip>
           ))}

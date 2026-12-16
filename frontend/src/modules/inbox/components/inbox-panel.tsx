@@ -354,7 +354,7 @@ export function InboxPanel() {
         )}
         <Paper withBorder style={{ display: 'flex', height: HEIGHT, overflow: 'hidden' }}>
           <Box
-            w={{ base: '100%', sm: 340, lg: 'clamp(250px, 100vw - 940px, 340px)' }}
+            w={{ base: '100%', sm: 340, md: 'clamp(270px, 100vw - 760px, 340px)' }}
             display={{ base: selectedId === null ? 'flex' : 'none', sm: 'flex' }}
             style={{ flexDirection: 'column', borderRight: '1px solid var(--mantine-color-gray-3)' }}
           >
@@ -832,7 +832,7 @@ function ThreadView({
               </Button>
             )}
             <Button
-              hiddenFrom="lg"
+              hiddenFrom="xl"
               size="compact-xs"
               variant="subtle"
               onClick={() => setClientOpen(true)}
@@ -973,7 +973,7 @@ function ThreadView({
       </Box>
 
       <Box
-        visibleFrom="lg"
+        visibleFrom="xl"
         w={300}
         style={{ flexShrink: 0, borderLeft: '1px solid var(--mantine-color-gray-3)' }}
       >
