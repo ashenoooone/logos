@@ -91,3 +91,14 @@ def test_invalid_token_does_not_connect(database: None, bot_api: dict[str, Any])
 def test_channels_require_administrator(database: None) -> None:
     client = TestClient(app, base_url=BASE_URL)
     assert client.get("/admin/channels").status_code == 401
+
+
+def test_invalid_proxy_never_bypasses_proxy_or_logs_secrets(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("LOGOS_TELEGRAM_PROXY", "socks5://user:secret@localhost:1080")
+    monkeypatch.setattr(channels, "urlopen", lambda *a, **kw: pytest.fail("direct request"))
+    with pytest.raises(channels.BotUnavailableError):
+        channels.check_token(TOKEN)
+    assert "secret" not in caplog.text
+    assert TOKEN not in caplog.text

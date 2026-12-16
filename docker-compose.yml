@@ -12,6 +12,7 @@ services:
     environment:
       LOGOS_ALLOWED_ORIGINS: http://localhost:8080
       LOGOS_PUBLIC_BASE_URL: http://localhost:8080
+      LOGOS_TELEGRAM_PROXY: ${LOGOS_TELEGRAM_PROXY:-}
       LOGOS_SMTP_HOST: mailpit
       LOGOS_SMTP_PORT: "1025"
     volumes:

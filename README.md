@@ -54,6 +54,7 @@ cp .env.example .env
 | `LOGOS_DATABASE_PATH` | путь к файлу SQLite | `data/logos.sqlite3` |
 | `LOGOS_ALLOWED_ORIGINS` | дополнительные разрешённые Origin через запятую | только same-origin |
 | `LOGOS_PUBLIC_BASE_URL` | базовый адрес фронтенда для ссылок в письмах | `http://localhost:5173` |
+| `LOGOS_TELEGRAM_PROXY` | Все боты Telegram, включая файлы. DNS через прокси. Формат `socks5h://host:port` или `socks5h://user:password@host:port`. Спецсимволы в логине и пароле кодируйте через percent-encoding. При сбое прямого повтора нет. | без прокси Telegram |
 | `LOGOS_SMTP_HOST` | SMTP-сервер | `127.0.0.1` |
 | `LOGOS_SMTP_PORT` | SMTP-порт | `1026` |
 | `LOGOS_SMTP_FROM` | адрес отправителя | `no-reply@logos.local` |

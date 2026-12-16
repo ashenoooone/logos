@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import uuid
 from dataclasses import dataclass
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+import urllib3
 from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert
+from urllib3.contrib.socks import SOCKSProxyManager
 
 from logos_backend import clock, vk
 from logos_backend.db import _create_engine, channels, immediate_transaction
@@ -91,6 +94,54 @@ def _multipart(params: dict[str, Any], file: tuple[str, str, bytes]) -> tuple[by
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
+def _telegram_request(
+    url: str,
+    timeout: float,
+    data: bytes | None = None,
+    content_type: str | None = None,
+    *,
+    limit: int | None = None,
+) -> bytes:
+    headers = {"Content-Type": content_type} if content_type else {}
+    proxy = os.getenv("LOGOS_TELEGRAM_PROXY")
+    try:
+        if not proxy:
+            with urlopen(Request(url, data=data, headers=headers), timeout=timeout) as response:
+                content: bytes = response.read(limit)
+                return content
+
+        parsed = urllib3.util.parse_url(proxy)
+        if parsed.scheme != "socks5h" or not parsed.host or not parsed.port:
+            raise ValueError
+        with SOCKSProxyManager(proxy) as client, client.request(
+            "POST" if data is not None else "GET",
+            url,
+            body=data,
+            headers=headers,
+            timeout=timeout,
+            retries=False,
+            redirect=False,
+            preload_content=False,
+        ) as response:
+            if response.status == 200:
+                return response.read(limit)
+            status = response.status
+    except HTTPError as exc:
+        status = exc.code
+    except (urllib3.exceptions.HTTPError, OSError, ValueError) as exc:
+        # URL запроса и прокси могут содержать секреты.
+        logger.warning("Telegram: %s", type(exc).__name__)
+        raise BotUnavailableError from None
+
+    if data is not None:
+        if status in (401, 404):
+            raise InvalidTokenError
+        if status == 409:
+            raise TelegramConflictError
+    logger.warning("Telegram: HTTP %s", status)
+    raise BotUnavailableError
+
+
 def _call(
     token: str,
     method: str,
@@ -106,25 +157,14 @@ def _call(
     if not TOKEN_PATTERN.fullmatch(token):
         raise InvalidTokenError
     if file is None:
-        request = Request(f"{API_BASE}/bot{token}/{method}", data=urlencode(params).encode())
+        data = urlencode(params).encode()
+        content_type = "application/x-www-form-urlencoded"
     else:
         data, content_type = _multipart(params, file)
-        request = Request(
-            f"{API_BASE}/bot{token}/{method}", data=data, headers={"Content-Type": content_type}
-        )
+    url = f"{API_BASE}/bot{token}/{method}"
     try:
-        with urlopen(request, timeout=timeout) as response:
-            body = json.load(response)
-    except HTTPError as exc:
-        if exc.code in (401, 404):
-            raise InvalidTokenError from None
-        if exc.code == 409:
-            raise TelegramConflictError from None
-        logger.warning("Telegram Bot API %s: HTTP %s", method, exc.code)
-        raise BotUnavailableError from None
-    except (URLError, OSError, ValueError) as exc:
-        # str(URLError) не содержит URL, токен в лог не попадает.
-        logger.warning("Telegram Bot API %s: %s", method, exc)
+        body = json.loads(_telegram_request(url, timeout, data, content_type))
+    except ValueError:
         raise BotUnavailableError from None
     if not isinstance(body, dict) or body.get("ok") is not True:
         raise BotUnavailableError
@@ -138,15 +178,8 @@ def download_file(token: str, file_id: str, max_bytes: int) -> bytes | None:
         raise BotUnavailableError
     if int(info.get("file_size") or 0) > max_bytes:
         return None
-    try:
-        with urlopen(
-            f"{API_BASE}/file/bot{token}/{quote(info['file_path'])}",
-            timeout=FILE_TIMEOUT_SECONDS,
-        ) as response:
-            content: bytes = response.read(max_bytes + 1)
-    except (URLError, OSError, ValueError) as exc:
-        logger.warning("Telegram file download: %s", exc)
-        raise BotUnavailableError from None
+    url = f"{API_BASE}/file/bot{token}/{quote(info['file_path'])}"
+    content = _telegram_request(url, FILE_TIMEOUT_SECONDS, limit=max_bytes + 1)
     return None if len(content) > max_bytes else content
 
 
