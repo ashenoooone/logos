@@ -47,6 +47,10 @@ class InvalidTokenError(Exception):
     """Токен не похож на токен бота или отклонён Bot API."""
 
 
+class LongPollAccessError(InvalidTokenError):
+    """Ключ сообщества не даёт доступа к Long Poll."""
+
+
 class TelegramConflictError(Exception):
     """Обновления бота уже забирает другое приложение (HTTP 409)."""
 

@@ -44,7 +44,10 @@ def call(token: str, method: str, **params: Any) -> Any:
     body = _request(Request(f"https://api.vk.com/method/{method}", data=data))
     if "response" in body:
         return body["response"]
-    if body.get("error", {}).get("error_code") in (5, 7, 15, 27, 28, 100):
+    code = body.get("error", {}).get("error_code")
+    if code == 15 and method in ("groups.getLongPollSettings", "groups.getLongPollServer"):
+        raise channels.LongPollAccessError
+    if code in (5, 7, 15, 27, 28, 100):
         raise channels.InvalidTokenError
     raise channels.BotUnavailableError
 

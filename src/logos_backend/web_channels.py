@@ -91,6 +91,8 @@ def check_token(
             if provider == "vk"
             else channels.check_token(payload.token)
         )
+    except channels.LongPollAccessError:
+        return _json({"detail": "VK Long Poll access denied", "field": "permissions"}, 422)
     except vk.SettingsError:
         return _json({"detail": "Enable VK Long Poll and message_new", "field": "settings"}, 422)
     except channels.InvalidTokenError:
@@ -111,6 +113,8 @@ def connect(
         channel = channels.connect(payload.token, payload.name, provider, payload.channel_id)
     except channels.WrongChannelError:
         return _json({"detail": "Wrong channel", "field": "channel_id"}, 422)
+    except channels.LongPollAccessError:
+        return _json({"detail": "VK Long Poll access denied", "field": "permissions"}, 422)
     except vk.SettingsError:
         return _json({"detail": "Enable VK Long Poll and message_new", "field": "settings"}, 422)
     except channels.InvalidTokenError:

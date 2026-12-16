@@ -15,7 +15,7 @@ export interface Channel {
 
 export type Result<T> =
   | { kind: 'success'; value: T }
-  | { kind: 'invalid-token' | 'settings' | 'wrong-channel' }
+  | { kind: 'invalid-token' | 'permissions' | 'settings' | 'wrong-channel' }
   | { kind: 'already-connected' }
   | { kind: 'unavailable' }
   | { kind: 'unauthorized' }
@@ -28,6 +28,7 @@ function toResult<T>(status: number, data: Body | null, pick: (data: Body) => T 
   if (status === 200 && value !== undefined) {
     return { kind: 'success', value } as const
   }
+  if (status === 422 && data?.field === 'permissions') return { kind: 'permissions' } as const
   if (status === 422 && data?.field === 'settings') return { kind: 'settings' } as const
   if (status === 422 && data?.field === 'channel_id') return { kind: 'wrong-channel' } as const
   if (status === 422 && data?.field === 'token') {

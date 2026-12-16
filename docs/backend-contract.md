@@ -154,7 +154,7 @@ uv run uvicorn logos_backend.app:app --host 127.0.0.1 --port 8000 --workers 1 \
 | Эндпоинт | Тело | Успех | Ошибки |
 |---|---|---|---|
 | `GET /admin/channels` | — | `200 {"channels":[…]}`, дополнительно `channel` для старого клиента Telegram | — |
-| `POST /admin/channels/{provider}/check` | `{"token"}` (≤512) | `200 {"bot_username"}` без сохранения | `422 field=token` или `settings` (Long Poll ВК), `502` |
+| `POST /admin/channels/{provider}/check` | `{"token"}` (≤512) | `200 {"bot_username"}` без сохранения | `422 field=token`, `permissions` (нет доступа к Long Poll ВК) или `settings` (Long Poll ВК), `502` |
 | `POST /admin/channels/{provider}` | `{"token","name"?,"channel_id"?}`, имя ≤200 | `200 {"channel"}`, статус `connected` | как при проверке, `422 field=channel_id` при несовпадении бота, `409` при дубликате |
 | `POST /admin/channels/{id}/disconnect` | — | `200 {"channel"}`, токен удалён, переписка сохранена | `404` |
 

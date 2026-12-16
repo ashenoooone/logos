@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support import BASE_URL, add_administrator, csrf_headers, migrate
 
-from logos_backend import channels
+from logos_backend import channels, vk
 from logos_backend.app import app
 
 TOKEN = "123456:" + "A" * 35
@@ -86,6 +86,23 @@ def test_invalid_token_does_not_connect(database: None, bot_api: dict[str, Any])
         assert response.status_code == 422
         assert response.json()["field"] == "token"
     assert client.get("/admin/channels").json()["channel"]["status"] == "disconnected"
+
+
+def test_vk_long_poll_access_denied(database: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = admin_client()
+    for path in ("/admin/channels/vk/check", "/admin/channels/vk"):
+        replies = iter(
+            [
+                {"response": {"permissions": [{"name": "messages"}, {"name": "docs"}]}},
+                {"response": {"groups": [{"id": 789}]}},
+                {"error": {"error_code": 15}},
+            ]
+        )
+        monkeypatch.setattr(vk, "_request", lambda request, replies=replies: next(replies))
+        response = client.post(path, json={"token": "vk-test"}, headers=csrf_headers(client))
+        assert response.status_code == 422
+        assert response.json()["field"] == "permissions"
+    assert client.get("/admin/channels").json()["channels"] == []
 
 
 def test_channels_require_administrator(database: None) -> None:
